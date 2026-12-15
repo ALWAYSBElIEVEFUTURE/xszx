@@ -33,19 +33,19 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'subjects',
         name: 'subjects',
-        component: () => import('@/views/PlaceholderView.vue'),
+        component: () => import('@/views/content/SubjectsView.vue'),
         meta: { title: '学科管理' }
       },
       {
         path: 'courses',
         name: 'courses',
-        component: () => import('@/views/PlaceholderView.vue'),
+        component: () => import('@/views/content/CoursesView.vue'),
         meta: { title: 'B站课程库' }
       },
       {
         path: 'questions',
         name: 'questions',
-        component: () => import('@/views/PlaceholderView.vue'),
+        component: () => import('@/views/content/QuestionsView.vue'),
         meta: { title: '题库管理' }
       },
       {
@@ -57,25 +57,25 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'routes',
         name: 'routes',
-        component: () => import('@/views/PlaceholderView.vue'),
+        component: () => import('@/views/content/RoutesView.vue'),
         meta: { title: '学习路线' }
       },
       {
         path: 'students',
         name: 'students',
-        component: () => import('@/views/PlaceholderView.vue'),
+        component: () => import('@/views/student/StudentsView.vue'),
         meta: { title: '学员管理' }
       },
       {
         path: 'users',
         name: 'users',
-        component: () => import('@/views/PlaceholderView.vue'),
+        component: () => import('@/views/system/UsersView.vue'),
         meta: { title: '用户管理' }
       },
       {
         path: 'roles',
         name: 'roles',
-        component: () => import('@/views/PlaceholderView.vue'),
+        component: () => import('@/views/system/RolesView.vue'),
         meta: { title: '角色管理' }
       },
       {
@@ -87,7 +87,7 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'settings',
         name: 'settings',
-        component: () => import('@/views/PlaceholderView.vue'),
+        component: () => import('@/views/system/SettingsView.vue'),
         meta: { title: '系统设置' }
       }
     ]

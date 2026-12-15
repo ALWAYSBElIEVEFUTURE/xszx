@@ -158,7 +158,7 @@ function handleForgotPassword() {
         </div>
 
         <button class="login-btn" type="submit" :disabled="submitting">
-          {{ submitting ? '登录中...' : '登 录' }}
+          {{ submitting ? '⏳ 登录中...' : '🔐 登 录' }}
         </button>
 
         <div class="back-link">

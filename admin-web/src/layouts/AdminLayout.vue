@@ -7,6 +7,7 @@ import { usePermissionStore } from '@/store/permission'
 import { authApi } from '@/api/auth'
 import { notificationsApi, type TodoItem } from '@/api/notifications'
 import AvatarDialog from '@/components/AvatarDialog.vue'
+import { useSettingsStore } from '@/store/settings'
 
 interface NavItem {
   path: string
@@ -57,6 +58,7 @@ const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 const permissionStore = usePermissionStore()
+const settingsStore = useSettingsStore()
 
 const collapsed = ref(false)
 const dropdownOpen = ref(false)
@@ -114,7 +116,7 @@ function toggleDropdown(event: MouseEvent) {
 // 顶栏业务待办提醒（通知铃铛）
 // ============================
 const avatarDialogOpen = ref(false)
-const avatarUrl = computed(() => userStore.profile?.avatar || '')
+const avatarUrl = computed(() => userStore.profile?.avatar || settingsStore.defaultAvatar || '')
 const avatarInitial = computed(() => ((userStore.profile?.account || 'A').charAt(0) || 'A').toUpperCase())
 
 function openAvatarDialog() {
@@ -167,7 +169,8 @@ async function handleLogout() {
     await ElMessageBox.confirm('确定要退出管理后台吗？', '确认操作', {
       confirmButtonText: '确定',
       cancelButtonText: '取消',
-      type: 'warning'
+      type: 'warning',
+      confirmButtonClass: 'logout-confirm-btn'
     })
   } catch {
     return
@@ -179,6 +182,7 @@ async function handleLogout() {
   }
   userStore.clearSession()
   permissionStore.clearPermissions()
+  settingsStore.reset()
   ElMessage.success('已退出登录')
   router.push({ name: 'login' })
 }
@@ -195,6 +199,7 @@ watch(
 onMounted(() => {
   document.addEventListener('click', closeDropdown)
   loadTodos()
+  settingsStore.load()
   todoTimer = setInterval(loadTodos, 60_000)
 })
 
@@ -210,8 +215,14 @@ onBeforeUnmount(() => {
     <aside class="admin-sidebar" :class="{ collapsed }">
       <div class="sidebar-header">
         <div class="logo">
-          <span class="logo-icon brand-mark" aria-hidden="true"></span>
-          <span class="logo-text">云枢智学后台</span>
+          <img
+            v-if="settingsStore.logoUrl"
+            :src="settingsStore.logoUrl"
+            class="logo-image"
+            alt="平台 Logo"
+          />
+          <span v-else class="logo-icon brand-mark" aria-hidden="true"></span>
+          <span class="logo-text">{{ settingsStore.siteName }}后台</span>
         </div>
       </div>
 
@@ -285,7 +296,7 @@ onBeforeUnmount(() => {
                 @click="openTodo(item)"
               >
                 <div class="notification-item-main">
-                  <div class="notification-item-title">{{ item.title }}</div>
+                  <div class="notification-item-title">📝 {{ item.title }}</div>
                   <div class="notification-item-desc">{{ item.description }}</div>
                 </div>
                 <span class="notification-item-count">{{ item.count }}</span>
@@ -394,6 +405,15 @@ onBeforeUnmount(() => {
 
 .logo-icon {
   font-size: 24px;
+}
+
+.logo-image {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  border-radius: 6px;
+  flex: none;
+  display: block;
 }
 
 .logo-text {

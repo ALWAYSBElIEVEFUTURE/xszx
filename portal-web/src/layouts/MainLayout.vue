@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/store/user'
 import { MOCK_ENABLED } from '@/config/mock'
+import { useSiteStore } from '@/store/site'
 
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
+const siteStore = useSiteStore()
 
 const navItems = [
   { name: '首页', to: '/' },
@@ -32,6 +34,18 @@ function handleLogout() {
   userStore.clearSession()
   router.push({ name: 'login' })
 }
+
+function syncDocumentTitle() {
+  const title = route.meta.title
+  document.title = title && route.path !== '/' ? `${title} - ${siteStore.siteName}` : siteStore.siteName
+}
+
+watch([() => route.fullPath, () => siteStore.siteName], syncDocumentTitle)
+
+onMounted(async () => {
+  await siteStore.load()
+  syncDocumentTitle()
+})
 </script>
 
 <template>
@@ -39,8 +53,9 @@ function handleLogout() {
     <nav class="navbar">
       <div class="nav-container container">
         <router-link to="/" class="nav-logo">
-          <span class="logo-icon brand-mark" aria-hidden="true"></span>
-          <span class="logo-text">云枢智学</span>
+          <img v-if="siteStore.logoUrl" :src="siteStore.logoUrl" class="logo-image" alt="平台 Logo" />
+          <span v-else class="logo-icon brand-mark" aria-hidden="true"></span>
+          <span class="logo-text">{{ siteStore.siteName }}</span>
         </router-link>
 
         <div class="nav-menu">
@@ -94,5 +109,14 @@ function handleLogout() {
 
 .nav-actions .btn + .btn {
   margin-left: 8px;
+}
+
+.logo-image {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  border-radius: 6px;
+  flex: none;
+  display: block;
 }
 </style>

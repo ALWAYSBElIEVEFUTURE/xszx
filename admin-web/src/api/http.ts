@@ -1,19 +1,27 @@
 import axios, { AxiosError, type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios'
 import { ElMessage } from 'element-plus'
-import type { ApiResponse, FieldErrorItem } from '@/types/api'
+import type { ApiResponse, FieldErrorItem, FileErrorItem } from '@/types/api'
 import { clearTokens, getAccessToken, getRefreshToken, saveTokens } from '@/utils/token'
 
 export class ApiError extends Error {
   code: number
   status?: number
   fieldErrors?: FieldErrorItem[] | null
+  fileErrors?: FileErrorItem[] | null
 
-  constructor(code: number, message: string, status?: number, fieldErrors?: FieldErrorItem[] | null) {
+  constructor(
+    code: number,
+    message: string,
+    status?: number,
+    fieldErrors?: FieldErrorItem[] | null,
+    fileErrors?: FileErrorItem[] | null
+  ) {
     super(message)
     this.name = 'ApiError'
     this.code = code
     this.status = status
     this.fieldErrors = fieldErrors
+    this.fileErrors = fileErrors
   }
 }
 
@@ -74,7 +82,7 @@ instance.interceptors.response.use(
       if (body.code === 0) {
         return body.data as never
       }
-      const err = new ApiError(body.code, body.message || '请求失败', response.status, body.fieldErrors)
+      const err = new ApiError(body.code, body.message || '请求失败', response.status, body.fieldErrors, body.fileErrors)
       ElMessage.error(err.message)
       throw err
     }
@@ -116,7 +124,9 @@ instance.interceptors.response.use(
     } else {
       ElMessage.error(message)
     }
-    return Promise.reject(new ApiError(body?.code ?? -1, message, status, body?.fieldErrors))
+    return Promise.reject(
+      new ApiError(body?.code ?? -1, message, status, body?.fieldErrors, body?.fileErrors)
+    )
   }
 )
 

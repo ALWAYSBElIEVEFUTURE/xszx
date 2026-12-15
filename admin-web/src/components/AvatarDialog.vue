@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import { authApi, type AdminProfile } from '@/api/auth'
 import { ApiError } from '@/api/http'
 import { useUserStore } from '@/store/user'
+import { useSettingsStore } from '@/store/settings'
 
 const props = defineProps<{ modelValue: boolean }>()
 const emit = defineEmits<{
@@ -15,6 +16,7 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024
 const ALLOWED_TYPES = ['image/jpeg', 'image/png']
 
 const userStore = useUserStore()
+const settingsStore = useSettingsStore()
 const fileInput = ref<HTMLInputElement | null>(null)
 const selectedFile = ref<File | null>(null)
 const previewUrl = ref('')
@@ -22,7 +24,7 @@ const errorMessage = ref('')
 const uploading = ref(false)
 const resetting = ref(false)
 
-const currentAvatar = computed(() => userStore.profile?.avatar || '')
+const currentAvatar = computed(() => userStore.profile?.avatar || settingsStore.defaultAvatar || '')
 const avatarInitial = computed(() => ((userStore.profile?.account || 'A').charAt(0) || 'A').toUpperCase())
 const displayAvatar = computed(() => previewUrl.value || currentAvatar.value)
 
@@ -160,7 +162,7 @@ onBeforeUnmount(() => {
 
         <div class="avatar-actions">
           <button class="btn btn-secondary" type="button" @click="openFilePicker">
-            选择图片
+            📁 选择图片
           </button>
           <span v-if="selectedFile" class="selected-name">{{ selectedFile.name }}</span>
           <span v-else class="selected-name muted">尚未选择新的图片</span>
@@ -170,14 +172,14 @@ onBeforeUnmount(() => {
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" type="button" :disabled="uploading || resetting" @click="handleReset">
-          {{ resetting ? '恢复中...' : '恢复默认头像' }}
+          {{ resetting ? '⏳ 恢复中...' : '🔄 恢复默认头像' }}
         </button>
         <div class="footer-right">
           <button class="btn btn-secondary" type="button" :disabled="uploading || resetting" @click="close">
-            取消
+            ✕ 取消
           </button>
           <button class="btn btn-primary" type="button" :disabled="uploading || resetting" @click="handleUpload">
-            {{ uploading ? '上传中...' : '上传并保存' }}
+            {{ uploading ? '⏳ 上传中...' : '☁️ 上传并保存' }}
           </button>
         </div>
       </div>

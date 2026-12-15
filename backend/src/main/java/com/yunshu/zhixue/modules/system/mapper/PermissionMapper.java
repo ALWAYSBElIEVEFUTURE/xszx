@@ -25,4 +25,12 @@ public interface PermissionMapper extends BaseMapper<Permission> {
      */
     @Select("SELECT code FROM permission WHERE type = 2 AND delete_flag = 0")
     List<String> selectAllLeafCodes();
+
+    /**
+     * 查询角色拥有的叶子权限明细（含 id / 名称 / 所属组），供角色权限树回显使用。
+     */
+    @Select("SELECT p.id, p.parent_id, p.name, p.code, p.type, p.sort_order " +
+            "FROM permission p INNER JOIN role_permission rp ON rp.permission_id = p.id " +
+            "WHERE rp.role_id = #{roleId} AND p.type = 2 AND p.delete_flag = 0")
+    List<Permission> selectLeafPermissionsByRoleId(@Param("roleId") Long roleId);
 }

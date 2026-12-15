@@ -399,7 +399,7 @@ onBeforeUnmount(() => {
               :class="{ active: currentRange === range }"
               @click="selectRange(range)"
             >
-              {{ range }}
+              📅 {{ range }}
             </button>
           </div>
         </div>
@@ -570,7 +570,7 @@ onBeforeUnmount(() => {
     <div class="card">
       <div class="card-header">
         <h3 class="card-title">最近活动</h3>
-        <router-link to="/logs" class="btn btn-secondary btn-sm">查看全部</router-link>
+        <router-link to="/logs" class="btn btn-secondary btn-sm">👁️ 查看全部</router-link>
       </div>
       <div class="table-wrapper">
         <div v-if="loadingActivities" class="table-empty">加载中...</div>
@@ -882,15 +882,16 @@ onBeforeUnmount(() => {
 .table th,
 .table td {
   padding: 16px 0;
-  text-align: left;
+  text-align: center;
   border-bottom: 1px solid #e4e7ed;
   font-size: 14px;
 }
 
 .table th {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: #909399;
+  text-align: center;
 }
 
 .table tbody tr:hover {
@@ -907,6 +908,7 @@ onBeforeUnmount(() => {
 .activity-user {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
 }
 

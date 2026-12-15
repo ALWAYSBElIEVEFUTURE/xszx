@@ -64,6 +64,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             Long userId = Long.valueOf(claims.getSubject());
             String account = claims.get("account", String.class);
             Set<String> permissions = Set.of();
+            String roleCode = null;
             if (SecurityConstants.AUD_ADMIN.equals(audience)) {
                 // 管理端权限上下文按请求从数据库装载（X9）：账号被删/禁用或角色失效时不认证
                 AdminAuthContext context = adminAuthContextLoader.loadContext(userId);
@@ -73,9 +74,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     return;
                 }
                 account = context.account();
+                roleCode = context.roleCode();
                 permissions = context.permissions() == null ? Set.of() : context.permissions();
             }
-            LoginUser loginUser = new LoginUser(userId, account, audience, permissions);
+            LoginUser loginUser = new LoginUser(userId, account, audience, roleCode, permissions);
             UsernamePasswordAuthenticationToken authentication =
                     new UsernamePasswordAuthenticationToken(loginUser, null, Set.of());
             SecurityContextHolder.getContext().setAuthentication(authentication);

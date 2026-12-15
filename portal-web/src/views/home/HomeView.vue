@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
+import { useSiteStore } from '@/store/site'
 
 interface PageCard {
   icon: string
@@ -10,7 +11,12 @@ interface PageCard {
   tag?: string
 }
 
+const siteStore = useSiteStore()
 const adminBase = computed(() => import.meta.env.VITE_ADMIN_BASE_URL || '/admin/')
+
+onMounted(() => {
+  siteStore.load()
+})
 
 function adminUrl(path: string): string {
   return `${adminBase.value}${path}`
@@ -205,8 +211,9 @@ const adminCards: PageCard[] = [
     <header class="entry-header">
       <div class="container">
         <div class="entry-brand">
-          <span class="brand-mark" aria-hidden="true"></span>
-          <span>云枢智学</span>
+          <img v-if="siteStore.logoUrl" :src="siteStore.logoUrl" class="entry-brand-logo" alt="平台 Logo" />
+          <span v-else class="brand-mark" aria-hidden="true"></span>
+          <span>{{ siteStore.siteName }}</span>
           <span class="entry-brand-tag">页面原型</span>
         </div>
         <div class="header-actions">
@@ -357,6 +364,15 @@ const adminCards: PageCard[] = [
 
 .entry-brand .brand-mark {
   font-size: 26px;
+}
+
+.entry-brand-logo {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  border-radius: 6px;
+  flex: none;
+  display: block;
 }
 
 .entry-brand-tag {

@@ -35,3 +35,13 @@ ol {
   -webkit-mask: var(--brand-mark) center / contain no-repeat;
   mask: var(--brand-mark) center / contain no-repeat;
 }
+
+/* 退出登录确认按钮：红色危险样式 */
+.logout-confirm-btn.el-button--primary {
+  --el-button-bg-color: #f56c6c;
+  --el-button-border-color: #f56c6c;
+  --el-button-hover-bg-color: #f78989;
+  --el-button-hover-border-color: #f78989;
+  --el-button-active-bg-color: #dd6161;
+  --el-button-active-border-color: #dd6161;
+}

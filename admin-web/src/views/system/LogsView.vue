@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { logsApi, type LogQueryParams, type OperationLogItem } from '@/api/logs'
+import PaginationJump from '@/components/PaginationJump.vue'
 
 const pageSize = 5
 const currentPage = ref(1)
@@ -261,9 +262,9 @@ onBeforeUnmount(() => {
         </div>
         <div class="header-actions">
           <button class="btn btn-secondary" type="button" :disabled="exporting" @click="handleExport">
-            {{ exporting ? '导出中...' : '导出日志' }}
+            {{ exporting ? '⏳ 导出中...' : '📤 导出日志' }}
           </button>
-          <button class="btn btn-danger" type="button" @click="handleClear">清空日志</button>
+          <button class="btn btn-danger" type="button" @click="handleClear">🗑️ 清空日志</button>
         </div>
       </div>
 
@@ -347,6 +348,7 @@ onBeforeUnmount(() => {
           >
             ›
           </button>
+          <PaginationJump :current-page="currentPage" :total-pages="totalPages" @jump="goPage" />
         </div>
       </div>
     </div>
@@ -531,15 +533,16 @@ onBeforeUnmount(() => {
 .table th,
 .table td {
   padding: 16px 0;
-  text-align: left;
+  text-align: center;
   border-bottom: 1px solid #e4e7ed;
   font-size: 14px;
 }
 
 .table th {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: #909399;
+  text-align: center;
 }
 
 .table td {
@@ -564,6 +567,7 @@ onBeforeUnmount(() => {
 .user-cell {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
 }
 
