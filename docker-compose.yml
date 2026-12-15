@@ -1,0 +1,111 @@
+# 云枢智学 · 基础设施一键部署（MySQL 8 + Redis 7 + MinIO）
+# 依据：docs/design/02.整体架构设计.md（技术栈、D11）
+#       docs/design/04.API接口设计.md（§2.10 文件上传与下载，桶名 yszx 开放匿名只读）
+#
+# 使用方式（在项目根目录执行）：
+#   docker compose up -d
+# 所有凭据与端口均可通过同名环境变量或项目根目录 .env 文件覆盖，默认值仅用于本地开发。
+# 生产部署前请务必修改以下默认口令。
+
+# 项目名显式指定：目录名为中文时 Compose 无法自动推导合法的项目名
+name: yszx
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: yszx-mysql
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-yszx_root_123}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-yszx}
+      MYSQL_USER: ${MYSQL_USER:-yszx}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-yszx_mysql_123}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      # 数据库统一 UTC 存储（database-rules）
+      - --default-time-zone=+00:00
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      # 仅在数据卷为空时执行：建库建表与种子数据
+      - ./scripts/sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  redis:
+    image: redis:7-alpine
+    container_name: yszx-redis
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+    # 开启 AOF 持久化；需要口令访问
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:-yszx_redis_123}"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD:-yszx_redis_123} --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  minio:
+    # 官方 minio/minio 镜像已下架 Docker Hub，改用 Bitnami 归档镜像（内置 minio + mc）
+    image: bitnamilegacy/minio:2025.5.24
+    container_name: yszx-minio
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-yszx_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-yszx_minio_123}
+    # 直接启动 MinIO，跳过 Bitnami 包装脚本
+    entrypoint: ["/opt/bitnami/minio/bin/minio"]
+    command: ["server", "/bitnami/minio/data", "--address", ":9000", "--console-address", ":9001"]
+    ports:
+      # 9000：S3 API（业务访问）；9001：控制台
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/bitnami/minio/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9000/minio/health/live || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  # 一次性初始化容器：创建业务桶 yszx 并开放匿名只读，
+  # 使浏览器可经网关 /files/** 直链访问头像、Logo 等图片（04 §2.10）
+  minio-init:
+    image: bitnamilegacy/minio:2025.5.24
+    container_name: yszx-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-yszx_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-yszx_minio_123}
+      MINIO_BUCKET: ${MINIO_BUCKET:-yszx}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        mc mb --ignore-existing "local/$$MINIO_BUCKET"
+        mc anonymous set download "local/$$MINIO_BUCKET"
+    restart: "no"
+
+volumes:
+  mysql_data:
+  redis_data:
+  minio_data:

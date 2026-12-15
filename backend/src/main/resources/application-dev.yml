@@ -1,0 +1,32 @@
+# 开发环境：连接本地 Docker Compose 启动的 MySQL / Redis / MinIO
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:yszx}?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${MYSQL_USER:yszx}
+    password: ${MYSQL_PASSWORD:yszx_mysql_123}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:yszx_redis_123}
+      database: 0
+      timeout: 3s
+
+mybatis-plus:
+  configuration:
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+
+minio:
+  endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+  access-key: ${MINIO_ACCESS_KEY:yszx_minio}
+  secret-key: ${MINIO_SECRET_KEY:yszx_minio_123}
+  bucket: ${MINIO_BUCKET:yszx}
+
+app:
+  # 开发环境默认内置管理员密码（匹配原型 admin / 123456）；生产环境请通过 APP_DEFAULT_PASSWORD 配置
+  default-password: ${APP_DEFAULT_PASSWORD:123456}
+
+logging:
+  level:
+    com.yunshu.zhixue: debug

@@ -1,0 +1,19 @@
+# 构建产物
+backend/target/
+**/node_modules/
+**/dist/
+
+# 本地环境文件（含密钥，不提交）
+.env
+*.local
+**/.env.local
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# 系统文件
+.DS_Store
+Thumbs.db
+*.log

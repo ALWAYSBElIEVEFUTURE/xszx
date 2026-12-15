@@ -1,0 +1,52 @@
+server:
+  port: 8080
+  servlet:
+    encoding:
+      charset: UTF-8
+      force: true
+
+spring:
+  application:
+    name: yunshu-zhixue
+  profiles:
+    active: dev
+  jackson:
+    time-zone: UTC
+    date-format: yyyy-MM-dd'T'HH:mm:ss'Z'
+    default-property-inclusion: always
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 20MB
+
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  type-aliases-package: com.yunshu.zhixue.modules
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+      logic-delete-field: deleteFlag
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+app:
+  # 后台账号默认密码（环境变量 APP_DEFAULT_PASSWORD），配置未填时跳过初始化
+  default-password: ${APP_DEFAULT_PASSWORD:}
+  jwt:
+    access-token-ttl: 2h
+    refresh-token-ttl: 14d
+    portal:
+      secret: ${JWT_PORTAL_SECRET:dev-portal-secret-please-change-0123456789abcdef}
+    admin:
+      secret: ${JWT_ADMIN_SECRET:dev-admin-secret-please-change-0123456789abcdef}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174}
