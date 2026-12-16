@@ -2,7 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { MockData } from '@/mock/data'
+import { portalApi } from '@/api/portal'
+import { PortalData, refreshPortalUserData } from '@/store/portalData'
 
 type WrongStatus = 1 | 2
 type WrongLevel = 'high' | 'medium' | 'low'
@@ -71,7 +72,7 @@ const PAGE_SIZE = 4
 
 const router = useRouter()
 
-const subjectList = (MockData.subjects || []) as unknown as MockSubject[]
+const subjectList = (PortalData.subjects || []) as unknown as MockSubject[]
 
 function resolveSubjectName(catalogName: string): string {
   const matched = subjectList.find(subject =>
@@ -93,8 +94,8 @@ function normalizeStatus(status: unknown): WrongStatus {
 
 // 将错题与题库题目关联，补全题目类型、选项和解析
 function buildWrongItems(): WrongItem[] {
-  const rawList = (MockData.wrongQuestions || []) as unknown as RawWrongQuestion[]
-  const questionList = (MockData.questions || []) as unknown as MockQuestion[]
+  const rawList = (PortalData.wrongQuestions || []) as unknown as RawWrongQuestion[]
+  const questionList = (PortalData.questions || []) as unknown as MockQuestion[]
 
   return rawList.map(raw => {
     const questionNumber = parseQuestionNumber(String(raw.questionId))
@@ -330,18 +331,30 @@ function redoQuestion(item: WrongItem) {
   router.push({ path: '/practice', query })
 }
 
-function markMastered(item: WrongItem) {
+async function markMastered(item: WrongItem) {
   if (item.status === 2) return
-  item.status = 2
-  ElMessage.success('已标记为掌握')
+  try {
+    await portalApi.markWrongMastered(item.id)
+    item.status = 2
+    ElMessage.success('已标记为掌握')
+    await refreshPortalUserData().catch(() => undefined)
+  } catch {
+    // 错误提示由请求拦截器统一处理
+  }
 }
 
 async function removeWrong(item: WrongItem) {
   const confirmed = await confirmAction('确定要移除此错题吗？')
   if (!confirmed) return
-  wrongQuestions.value = wrongQuestions.value.filter(question => question.id !== item.id)
-  selectedIds.value = selectedIds.value.filter(id => id !== item.id)
-  ElMessage.success('已移除')
+  try {
+    await portalApi.removeWrongBook(item.id)
+    wrongQuestions.value = wrongQuestions.value.filter(question => question.id !== item.id)
+    selectedIds.value = selectedIds.value.filter(id => id !== item.id)
+    ElMessage.success('已移除')
+    await refreshPortalUserData().catch(() => undefined)
+  } catch {
+    // 错误提示由请求拦截器统一处理
+  }
 }
 
 async function batchMarkMastered() {
@@ -350,11 +363,16 @@ async function batchMarkMastered() {
   const confirmed = await confirmAction(`确定要将选中的 ${count} 道错题标记为已掌握吗？`)
   if (!confirmed) return
   const selected = new Set(selectedIds.value)
-  wrongQuestions.value.forEach(item => {
-    if (selected.has(item.id) && item.status === 1) item.status = 2
-  })
-  clearSelection()
-  ElMessage.success(`已标记 ${count} 道错题为已掌握`)
+  const targets = wrongQuestions.value.filter(item => selected.has(item.id) && item.status === 1)
+  try {
+    await Promise.all(targets.map(item => portalApi.markWrongMastered(item.id)))
+    targets.forEach(item => { item.status = 2 })
+    clearSelection()
+    ElMessage.success(`已标记 ${count} 道错题为已掌握`)
+    await refreshPortalUserData().catch(() => undefined)
+  } catch {
+    // 错误提示由请求拦截器统一处理
+  }
 }
 
 async function batchRemove() {
@@ -363,9 +381,16 @@ async function batchRemove() {
   const confirmed = await confirmAction(`确定要移除选中的 ${count} 道错题吗？`)
   if (!confirmed) return
   const selected = new Set(selectedIds.value)
-  wrongQuestions.value = wrongQuestions.value.filter(item => !selected.has(item.id))
-  clearSelection()
-  ElMessage.success(`已移除 ${count} 道错题`)
+  const targets = wrongQuestions.value.filter(item => selected.has(item.id))
+  try {
+    await Promise.all(targets.map(item => portalApi.removeWrongBook(item.id)))
+    wrongQuestions.value = wrongQuestions.value.filter(item => !selected.has(item.id))
+    clearSelection()
+    ElMessage.success(`已移除 ${count} 道错题`)
+    await refreshPortalUserData().catch(() => undefined)
+  } catch {
+    // 错误提示由请求拦截器统一处理
+  }
 }
 
 // ============================
@@ -473,6 +498,7 @@ function submitRetryAnswer() {
   item.correctedCount = Math.min(item.correctedCount + 1, 3)
   if (item.correctedCount >= 3) {
     item.status = 2
+    portalApi.markWrongMastered(item.id).catch(() => undefined)
     ElMessage.success('已掌握此题目！')
   }
 }

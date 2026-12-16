@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { portalApi } from '@/api/portal'
 import {
   DEFAULT_CONFIG,
   DIFFICULTY_LABEL,
@@ -524,11 +525,47 @@ function updateSidebarScore(index: number, score: number): void {
   if (item) item.score = score
 }
 
+interface BackendSessionQuestion {
+  order: number
+  content: string
+  source?: string
+}
+
+function readStoredSession(): { sessionId: string; questions: BackendSessionQuestion[] } | null {
+  try {
+    const raw = sessionStorage.getItem('interviewSession')
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed || !parsed.sessionId || !Array.isArray(parsed.questions)) return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+function getBackendInterviewQuestions(count: number): InterviewQuestion[] {
+  const stored = readStoredSession()
+  const list = stored ? stored.questions.slice(0, count) : []
+  return list.map((item) => ({
+    label: item.content.length > 14 ? `${item.content.slice(0, 14)}...` : item.content,
+    lead: '',
+    question: item.content,
+    keywords: [],
+    sampleAnswer: ''
+  }))
+}
+
+function difficultyToNum(difficulty: string): number {
+  if (difficulty === 'easy') return 1
+  if (difficulty === 'hard') return 3
+  return 2
+}
+
 function prepareFreshBase(cfg: InterviewConfig): void {
   clearAllTimers()
   stopSpeaking()
   disposeSpeech()
-  const questionList = getInterviewQuestions(cfg.questionCount)
+  const questionList = getBackendInterviewQuestions(cfg.questionCount)
   questions.value = questionList
   messages.value = []
   sidebarQuestions.value = []
@@ -612,6 +649,27 @@ async function initInterview(): Promise<void> {
   const query = route.query as Record<string, unknown>
   const storedRaw = readStoredInterviewConfig()
   const freshConfig = resolveInterviewConfig(query, storedRaw, null)
+  if (!readStoredSession()) {
+    try {
+      const session = await portalApi.startInterview(
+        Number(freshConfig.subjectId) || 1,
+        difficultyToNum(freshConfig.difficulty),
+        freshConfig.questionCount
+      )
+      sessionStorage.setItem('interviewSession', JSON.stringify({
+        sessionId: session.sessionId,
+        subjectId: String(session.subjectId),
+        subjectName: session.subjectName,
+        difficulty: freshConfig.difficulty,
+        difficultyNum: difficultyToNum(freshConfig.difficulty),
+        questionCount: session.questionCount,
+        questions: session.questions
+      }))
+    } catch {
+      router.replace('/interview/config')
+      return
+    }
+  }
   const saved = loadInterviewSession()
   const resumable = Boolean(saved && Array.isArray(saved.messages) && saved.messages.length > 2)
 
@@ -627,12 +685,7 @@ async function initInterview(): Promise<void> {
     return
   }
 
-  // 从配置页进入时，配置页已扣减当日配额；直接访问面试页时由本页扣减
-  const cameFromConfigPage = Boolean(storedRaw) || hasConfigParams(query)
-  if (!cameFromConfigPage) {
-    const allowed = await ensureQuotaBeforeStart()
-    if (!allowed) return
-  }
+  // 配额与面试会话均由后端统一校验和扣减
   config.value = freshConfig
   initNewSession()
 }
@@ -649,7 +702,7 @@ function resumeInterview(): void {
   stopSpeaking()
   disposeSpeech()
   config.value = adoptSavedConfig(saved, config.value)
-  const questionList = getInterviewQuestions(config.value.questionCount)
+  const questionList = getBackendInterviewQuestions(config.value.questionCount)
   questions.value = questionList
   messages.value = Array.isArray(saved.messages) ? saved.messages.map((item) => ({ ...item })) : []
   const savedScores = Array.isArray(saved.scores) ? saved.scores.slice() : []
@@ -831,25 +884,35 @@ function handleInputKeydown(event: KeyboardEvent): void {
 // ============================================================
 // 报告生成与退出
 // ============================================================
-function persistReport(): void {
-  const report = buildInterviewReport({
-    config: config.value,
-    questions: questions.value,
-    scores: scores.value,
-    answers: answers.value,
-    durationSeconds: seconds.value
-  })
-  saveInterviewReport(report)
+async function persistReport(): Promise<string | null> {
+  const stored = readStoredSession()
+  if (!stored) return null
+  const payload = stored.questions.map((item, index) => ({
+    order: item.order ?? index + 1,
+    studentAnswer: answers.value[index] ?? '',
+    durationSeconds: 0
+  }))
+  try {
+    const result = await portalApi.finishInterview(stored.sessionId, payload)
+    sessionStorage.removeItem('interviewSession')
+    return String(result.reportId)
+  } catch {
+    return null
+  }
 }
 
-function goToReport(): void {
+async function goToReport(): Promise<void> {
   clearAllTimers()
   stopSpeaking()
   disposeSpeech()
-  persistReport()
+  const reportId = await persistReport()
   clearInterviewSession()
   isGeneratingReport.value = false
-  router.push('/interview/report')
+  if (reportId) {
+    router.push(`/interview/report/${reportId}`)
+  } else {
+    router.push('/interview/history')
+  }
 }
 
 function promptReportConfirm(): void {

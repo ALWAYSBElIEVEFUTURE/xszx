@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { getAccessToken } from '@/utils/token'
-import { MOCK_ENABLED } from '@/config/mock'
+import { loadPortalData } from '@/store/portalData'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -119,14 +119,9 @@ const router = createRouter({
 })
 
 // 路由守卫只负责前端导航控制，身份认证与接口权限由后端校验
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   const appTitle = import.meta.env.VITE_APP_TITLE || '云枢智学'
   document.title = to.meta.title && to.path !== '/' ? `${to.meta.title} - ${appTitle}` : appTitle
-
-  // Mock 模式放行全部页面，便于原型还原验收
-  if (MOCK_ENABLED) {
-    return true
-  }
 
   const loggedIn = Boolean(getAccessToken())
   if (to.meta.requiresAuth && !loggedIn) {
@@ -134,6 +129,25 @@ router.beforeEach((to) => {
   }
   if (to.meta.guestOnly && loggedIn) {
     return { name: 'home' }
+  }
+  if (loggedIn) {
+    const { useUserStore } = await import('@/store/user')
+    const userStore = useUserStore()
+    if (!userStore.profile) {
+      try {
+        await userStore.loadProfile()
+      } catch {
+        userStore.clearSession()
+        if (to.meta.requiresAuth) {
+          return { name: 'login', query: { redirect: to.fullPath } }
+        }
+      }
+    }
+  }
+  try {
+    await loadPortalData()
+  } catch {
+    // 数据加载失败时页面按空态展示
   }
   return true
 })

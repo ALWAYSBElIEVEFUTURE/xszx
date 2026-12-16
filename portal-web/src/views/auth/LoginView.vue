@@ -3,13 +3,12 @@ import { onBeforeUnmount, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/store/user'
+import { portalApi } from '@/api/portal'
 import {
   EMAIL_PATTERN,
   MOBILE_PATTERN,
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
-  createMockCodeVerifier,
-  mockSendSms,
   useSmsCountdown
 } from '@/mock/auth'
 
@@ -37,7 +36,6 @@ const phoneForm = reactive({
 
 const codeSent = ref(false)
 const { countdown, isCounting, start: startCountdown } = useSmsCountdown()
-const codeVerifier = createMockCodeVerifier()
 
 const brandFeatures = [
   { icon: '📚', text: '海量题库' },
@@ -84,18 +82,16 @@ function resolveRedirect(): string {
   return '/'
 }
 
-function finishLogin(account: string) {
-  if (submitting.value) return
-  submitting.value = true
-  userStore.mockLogin(account)
+function finishLogin() {
+  submitting.value = false
   ElMessage.success({ message: '登录成功，正在跳转...', duration: 1500 })
   const redirect = resolveRedirect()
   redirectTimer = setTimeout(() => {
     router.push(redirect)
-  }, 1500)
+  }, 600)
 }
 
-function handlePasswordLogin() {
+async function handlePasswordLogin() {
   if (submitting.value) return
 
   const account = passwordForm.account.trim()
@@ -128,29 +124,35 @@ function handlePasswordLogin() {
     // 存储不可用时不影响登录
   }
 
-  finishLogin(account)
+  submitting.value = true
+  try {
+    await userStore.loginWithPassword(account, password)
+    finishLogin()
+  } catch {
+    submitting.value = false
+  }
 }
 
-function handleSendCode() {
+async function handleSendCode() {
   const mobile = phoneForm.mobile.trim()
   if (!MOBILE_PATTERN.test(mobile)) {
     ElMessage.warning('请输入正确的手机号')
     return
   }
 
-  const result = mockSendSms(mobile, 'login')
-  if (!result.ok) {
-    ElMessage.warning(result.message)
-    return
+  try {
+    const result = await portalApi.sendSmsCode(mobile, 'login')
+    codeSent.value = true
+    startCountdown()
+    ElMessage.success(result.devCode
+      ? `验证码已发送（开发环境验证码：${result.devCode}）`
+      : '验证码已发送')
+  } catch {
+    // 错误提示由请求拦截器统一处理
   }
-
-  codeVerifier.reset()
-  codeSent.value = true
-  startCountdown()
-  ElMessage.success(result.message)
 }
 
-function handlePhoneLogin() {
+async function handlePhoneLogin() {
   if (submitting.value) return
 
   const mobile = phoneForm.mobile.trim()
@@ -173,13 +175,13 @@ function handlePhoneLogin() {
     return
   }
 
-  const verified = codeVerifier.verify(code)
-  if (!verified.ok) {
-    ElMessage.warning(verified.message)
-    return
+  submitting.value = true
+  try {
+    await userStore.loginWithSms(mobile, code)
+    finishLogin()
+  } catch {
+    submitting.value = false
   }
-
-  finishLogin(mobile)
 }
 
 function handleSocialLogin() {

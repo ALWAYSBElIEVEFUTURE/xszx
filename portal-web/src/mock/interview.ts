@@ -1,6 +1,6 @@
 // AI 模拟面试专属 Mock 数据与纯函数工具（题库、评分配置、报告生成、会话存储、每日配额）
 // 后续接入真实接口时，仅需将页面中对本文件函数的调用替换为 api 层请求。
-import { MockData, getSubjectById } from '@/mock/data'
+import { PortalData, getSubjectById } from '@/store/portalData'
 
 export type DifficultyKey = 'easy' | 'medium' | 'hard'
 
@@ -308,7 +308,7 @@ function pickRaw(sources: Array<RawConfig | null | undefined>, keys: string[]): 
 }
 
 function getMockSubjects(): SubjectOption[] {
-  const raw = (MockData as unknown as { subjects?: SubjectOption[] }).subjects
+  const raw = (PortalData as unknown as { subjects?: SubjectOption[] }).subjects
   return Array.isArray(raw) ? raw : []
 }
 

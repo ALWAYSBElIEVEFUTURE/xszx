@@ -3,7 +3,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import * as echarts from 'echarts'
 import type { EChartsOption } from 'echarts'
-import { MockData, getDifficultyLabel } from '@/mock/data'
+import { portalApi } from '@/api/portal'
+import { getDifficultyLabel } from '@/store/portalData'
 
 interface InterviewRecord {
   id: string
@@ -48,13 +49,13 @@ interface TrendInfo {
 }
 
 const FALLBACK_RECORD: InterviewRecord = {
-  id: 'i001',
-  direction: 'AI应用与智能体开发',
+  id: '',
+  direction: '-',
   difficulty: 'medium',
-  questionCount: 10,
-  score: 85,
-  startTime: '2026-07-23 14:30:00',
-  duration: 35,
+  questionCount: 0,
+  score: 0,
+  startTime: '',
+  duration: 0,
   status: 'completed'
 }
 
@@ -64,147 +65,15 @@ const SCORE_CIRCLE_CIRCUMFERENCE = 2 * Math.PI * SCORE_CIRCLE_RADIUS
 const route = useRoute()
 const router = useRouter()
 
-const interviews = ((MockData.interviews || []) as unknown) as InterviewRecord[]
-
-const dimensions: DimensionItem[] = [
-  { name: 'Java基础', score: 90 },
-  { name: '数据库', score: 85 },
-  { name: '框架应用', score: 82 },
-  { name: '分布式', score: 78 },
-  { name: '项目经验', score: 88 },
-  { name: '系统设计', score: 80 }
-]
-
-const strengths: string[] = [
-  'Java基础知识扎实，对集合框架理解深入',
-  '有实际项目经验，能结合场景回答问题',
-  '对Redis分布式锁有较好的理解'
-]
-
-const weaknesses: WeaknessItem[] = [
-  {
-    problem: '对分布式系统CAP理论理解不够深入',
-    advice: '建议先把 C / A / P 三者的取舍关系讲清楚，再结合你项目里的实际选择说明为什么这么选。'
-  },
-  {
-    problem: 'MySQL索引优化的实践经验不足',
-    advice: '建议以「一条慢 SQL 从发现到改写」为主线准备一段自己的经验，重点讲执行计划怎么看。'
-  },
-  {
-    problem: '系统设计能力需要加强',
-    advice: '建议按「需求拆解 → 容量估算 → 选型取舍 → 瓶颈兜底」四步练习口头表达，先说框架再补细节。'
-  }
-]
-
-const suggestions: string[] = [
-  '建议深入学习分布式系统理论，特别是CAP、BASE理论及其在实际项目中的应用',
-  '可以通过实际案例学习MySQL索引优化，理解explain执行计划的各个字段含义',
-  '多阅读一些系统设计相关的书籍和案例，如《数据密集型应用系统设计》'
-]
-
-const improveCards: ImprovCard[] = [
-  {
-    icon: '📝',
-    title: '推荐题目',
-    desc: '上面待提升的知识点，可以在题库中心本方向下的对应阶段找到同类题，重点把得分低的那几类重做一遍。',
-    to: '/questions'
-  },
-  {
-    icon: '🗺️',
-    title: '推荐课程',
-    desc: '按本次面试方向进入学习路线，优先补齐待提升项相关的课程，按顺序学比跳着学更稳。',
-    to: '/routes'
-  },
-  {
-    icon: '🤖',
-    title: '推荐再次面试',
-    desc: '保持练习节奏，用同一方向、提高一档难度再练一场，两次报告对比着看进步更清楚。',
-    to: '/interview/config'
-  }
-]
-
-const questionReviews: QuestionReview[] = [
-  {
-    order: 1,
-    questionText: '请先做一个自我介绍，并介绍一下你最近参与的一个AI应用项目。',
-    studentAnswer: '面试官您好，我是一名AI应用开发方向的学员。最近我参与了一个基于RAG的企业知识库问答项目，主要负责知识库构建、检索链路和Spring Boot后端接口开发，也参与了Agent工具调用的设计。',
-    score: 9,
-    feedback: '项目背景和职责表达清晰，能快速让面试官抓住重点；建议补充一句项目成果或量化指标，让经历更有说服力。',
-    referencePoints: ['清晰的自我介绍结构', '项目背景与个人职责边界', '可量化的项目成果']
-  },
-  {
-    order: 2,
-    questionText: 'Java 中 ArrayList 和 LinkedList 的区别是什么？分别适合什么场景？',
-    studentAnswer: 'ArrayList底层是动态数组，按下标随机访问快，尾部追加均摊O(1)，但中间插入删除需要移动元素；LinkedList底层是双向链表，增删节点快，但随机访问需要遍历。实际开发中读多写少用ArrayList，频繁在头部或中间增删时再考虑LinkedList。',
-    score: 10,
-    feedback: '底层结构、时间复杂度与使用场景都答到了，表述准确，可以顺带提一下ArrayList的扩容机制。',
-    referencePoints: ['底层数据结构差异', '随机访问与增删复杂度', '典型使用场景']
-  },
-  {
-    order: 3,
-    questionText: 'HashMap 的底层数据结构是什么？链表什么时候转红黑树？',
-    studentAnswer: 'JDK 8之后HashMap是数组+链表+红黑树。数组的每个桶先挂链表，当单个桶链表长度达到8且数组长度达到64时转为红黑树，数组扩容时会重新计算索引并拆分链表。',
-    score: 10,
-    feedback: '关键阈值和转换条件都准确，回答完整。',
-    referencePoints: ['数组 + 链表 + 红黑树', '链表长度 8 与数组容量 64', '扩容与重新散列']
-  },
-  {
-    order: 4,
-    questionText: '如何基于 Redis 实现分布式锁？需要规避哪些问题？',
-    studentAnswer: '可以用 SET key value NX PX 设置带过期时间的锁，value放唯一标识，释放时用Lua脚本比对标识后删除，避免误删别人的锁。还需要考虑锁续期、可重入和主从切换导致的锁失效问题，生产上也可以使用Redisson。',
-    score: 9,
-    feedback: '核心方案和原子释放讲清楚了，能主动提到续期与Redisson，说明有实践经验。',
-    referencePoints: ['SET NX PX 加锁', 'Lua 比对标识释放', '锁续期与误删风险']
-  },
-  {
-    order: 5,
-    questionText: 'Redis 的持久化方式有哪些？各自适用什么场景？',
-    studentAnswer: 'Redis有RDB和AOF两种持久化方式。RDB是某一时刻的快照，文件紧凑、恢复快，但可能丢失两次快照之间的数据；AOF记录每次写命令，数据更完整，但文件大、恢复慢。线上常采用两者混合持久化。',
-    score: 9,
-    feedback: '两种方式的原理和取舍都答到了，表达清楚。',
-    referencePoints: ['RDB 快照与恢复速度', 'AOF 日志与数据完整性', '混合持久化实践']
-  },
-  {
-    order: 6,
-    questionText: '请简述 Spring 中 IoC 和 DI 的区别与联系。',
-    studentAnswer: 'IoC是控制反转，把对象创建和依赖管理的控制权从业务代码交给Spring容器；DI是依赖注入，是IoC的具体实现方式，容器通过构造器、Setter或字段把依赖注入到Bean中。',
-    score: 9,
-    feedback: '概念区分准确，能说明两者关系，建议再举一个构造器注入的例子。',
-    referencePoints: ['IoC 是设计思想', 'DI 是具体实现', '构造器 / Setter 注入']
-  },
-  {
-    order: 7,
-    questionText: '什么是 CAP 理论？在分布式系统中如何权衡？',
-    studentAnswer: 'CAP就是一致性、可用性和分区容错性。分布式系统一般选其中两个，比如注册中心选AP，ZooKeeper选CP。',
-    score: 6,
-    feedback: '知道三个要素和常见例子，但三者取舍关系讲得不够深入，也没有结合自己项目里的实际选择说明原因。',
-    referencePoints: ['一致性 C / 可用性 A / 分区容错 P', 'P 必须优先保证', '结合业务场景在 C 与 A 之间权衡']
-  },
-  {
-    order: 8,
-    questionText: 'MySQL 中哪些情况会导致索引失效？如何通过执行计划排查慢查询？',
-    studentAnswer: '左模糊匹配、对索引列使用函数、OR连接非索引列都可能让索引失效。排查时可以用EXPLAIN看type、key、rows这些字段。',
-    score: 7,
-    feedback: '常见失效场景答到了，也知道使用EXPLAIN；但缺少真实慢查询的排查过程，建议准备一个从发现到改写的完整案例。',
-    referencePoints: ['左模糊 / 函数 / 隐式转换等失效场景', 'EXPLAIN 关注 type、key、rows、Extra', '一条慢 SQL 的排查与改写过程']
-  },
-  {
-    order: 9,
-    questionText: '如果让你设计一个高并发的智能问答服务，你会如何拆分模块并做技术选型？',
-    studentAnswer: '我会把系统分为接入层、问答编排层、检索层和模型调用层，检索用向量数据库，缓存用Redis，消息队列做削峰，接口层用Spring Boot。',
-    score: 7,
-    feedback: '能给出基本的分层思路，但容量估算、选型理由和瓶颈兜底讲得不够充分，建议按四步框架完整展开。',
-    referencePoints: ['需求拆解与容量估算', '模块拆分与选型取舍', '缓存、限流、降级等瓶颈兜底']
-  },
-  {
-    order: 10,
-    questionText: 'RAG 检索增强的完整链路是什么？如何提升召回准确率？',
-    studentAnswer: '离线阶段做文档解析、分片、向量化和入库；在线阶段做查询改写、多路召回、重排、上下文拼装和生成。提升召回可以用混合检索、合理分片、查询扩展和重排序。',
-    score: 9,
-    feedback: '链路完整，优化手段也比较全面，若补充项目中的实际指标会更有说服力。',
-    referencePoints: ['离线建库与在线检索', '分片、混合检索、重排', '召回评估与效果指标']
-  }
-]
+const currentRecord = ref<InterviewRecord>({ ...FALLBACK_RECORD })
+const dimensions = ref<DimensionItem[]>([])
+const strengths = ref<string[]>([])
+const weaknesses = ref<WeaknessItem[]>([])
+const suggestions = ref<string[]>([])
+const improveCards = ref<ImprovCard[]>([])
+const questionReviews = ref<QuestionReview[]>([])
+const trend = ref<TrendInfo | null>(null)
+const overallHundred = ref(0)
 
 const expandedReviews = ref<Record<number, boolean>>({})
 const radarChartRef = ref<HTMLDivElement | null>(null)
@@ -219,26 +88,78 @@ function difficultyText(value: string | number): string {
   return String(getDifficultyLabel(value) ?? value)
 }
 
-function scoreToHundred(score: number): number {
-  const value = Number(score) || 0
-  if (value > 0 && value <= 10) return value * 10
-  return value
-}
-
 function formatScoreDiff(value: number): string {
   const rounded = Math.round(value * 10) / 10
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
 }
 
-const currentRecord = computed<InterviewRecord>(() => {
+function mapImproveTo(title: string): string {
+  if (title.includes('题目')) return '/questions'
+  if (title.includes('课程')) return '/routes'
+  return '/interview/config'
+}
+
+async function loadReport() {
   const rawParam = route.params.recordId
-  const recordId = Array.isArray(rawParam) ? rawParam[0] : rawParam
-  if (recordId) {
-    const found = interviews.find(item => item.id === recordId)
-    if (found) return found
+  const reportId = Array.isArray(rawParam) ? rawParam[0] : rawParam
+  if (!reportId) {
+    router.replace('/interview/history')
+    return
   }
-  return interviews.find(item => item.id === 'i001') || FALLBACK_RECORD
-})
+  try {
+    const data = await portalApi.interviewReport(reportId)
+    const completedAt = String(data.completedAt || '').slice(0, 16)
+    currentRecord.value = {
+      id: String(data.recordId ?? reportId),
+      direction: data.subjectName || data.direction || '-',
+      difficulty: data.difficulty || data.difficultyNum || 'medium',
+      questionCount: Number(data.questionCount || 0),
+      score: Number(data.averageScore ?? 0),
+      startTime: completedAt,
+      duration: Math.round(Number(data.durationSeconds || 0) / 60),
+      status: 'completed'
+    }
+    overallHundred.value = Math.max(0, Math.min(100, Number(data.overallScore || 0)))
+    dimensions.value = (data.dimensions || []).map((item: any) => ({
+      name: item.name,
+      score: Math.round(Number(item.score || 0) * 10)
+    }))
+    strengths.value = (data.strengths || []).map(String)
+    const suggestionList = (data.suggestions || []).map(String)
+    suggestions.value = suggestionList
+    weaknesses.value = (data.weaknesses || []).map((item: any, index: number) => ({
+      problem: String(item),
+      advice: suggestionList[index] || '建议结合参考答案梳理关键要点，并整理成自己的答题框架。'
+    }))
+    improveCards.value = (data.improveCards || []).map((card: any) => ({
+      icon: card.icon || '📝',
+      title: card.title || '',
+      desc: card.description || card.desc || '',
+      to: mapImproveTo(String(card.title || ''))
+    }))
+    questionReviews.value = (data.questionReviews || []).map((item: any) => ({
+      order: Number(item.order || 0),
+      questionText: item.questionText || '',
+      studentAnswer: item.studentAnswer || '',
+      score: Number(item.score || 0),
+      feedback: item.feedback || '',
+      referencePoints: Array.isArray(item.referencePoints) ? item.referencePoints : []
+    }))
+    const deltaRaw = data.trendDelta
+    if (deltaRaw !== null && deltaRaw !== undefined) {
+      const diff = Number(deltaRaw) * 10
+      if (diff > 0) {
+        trend.value = { cls: 'trend-up', text: `↑ 较上次提升${formatScoreDiff(diff)}分` }
+      } else if (diff < 0) {
+        trend.value = { cls: 'trend-down', text: `↓ 较上次下降${formatScoreDiff(Math.abs(diff))}分` }
+      } else {
+        trend.value = { cls: 'trend-same', text: '→ 与上次持平' }
+      }
+    }
+  } catch {
+    // 加载失败时返回面试记录页
+  }
+}
 
 const metaText = computed(() => {
   const record = currentRecord.value
@@ -246,56 +167,15 @@ const metaText = computed(() => {
   return `${record.direction} · ${difficultyText(record.difficulty)}难度 · ${time}`
 })
 
-const totalScore = computed(() => {
-  const normalized = scoreToHundred(currentRecord.value.score)
-  return Math.max(0, Math.min(100, Math.round(normalized)))
-})
+const totalScore = computed(() => overallHundred.value)
 
 const circleDashOffset = computed(() => {
   return SCORE_CIRCLE_CIRCUMFERENCE * (1 - totalScore.value / 100)
 })
 
-function findPreviousInterview(currentId: string, direction: string): InterviewRecord | null {
-  const current = interviews.find(item => item.id === currentId)
-  if (!current) return null
-  const currentTime = new Date(String(current.startTime).replace(' ', 'T')).getTime()
-  if (Number.isNaN(currentTime)) return null
-
-  let previous: InterviewRecord | null = null
-  let previousTime = -Infinity
-  interviews.forEach(item => {
-    if (item.id === currentId) return
-    if (item.status !== 'completed') return
-    if (item.score <= 0) return
-    // 与原型保持一致：只比较同方向的已完成面试
-    if (item.direction !== direction) return
-    const itemTime = new Date(String(item.startTime).replace(' ', 'T')).getTime()
-    if (Number.isNaN(itemTime)) return
-    if (itemTime < currentTime && itemTime > previousTime) {
-      previous = item
-      previousTime = itemTime
-    }
-  })
-  return previous
-}
-
-const trend = computed<TrendInfo | null>(() => {
-  const record = currentRecord.value
-  const previous = findPreviousInterview(record.id, record.direction)
-  if (!previous) return null
-  const diff = scoreToHundred(record.score) - scoreToHundred(previous.score)
-  if (diff > 0) {
-    return { cls: 'trend-up', text: `↑ 较上次提升${formatScoreDiff(diff)}分` }
-  }
-  if (diff < 0) {
-    return { cls: 'trend-down', text: `↓ 较上次下降${formatScoreDiff(Math.abs(diff))}分` }
-  }
-  return { cls: 'trend-same', text: '→ 与上次持平' }
-})
-
 const allReviewsExpanded = computed(() => {
-  if (!questionReviews.length) return false
-  return questionReviews.every(item => expandedReviews.value[item.order] === true)
+  if (!questionReviews.value.length) return false
+  return questionReviews.value.every(item => expandedReviews.value[item.order] === true)
 })
 
 function dimColorClass(score: number): string {
@@ -320,7 +200,7 @@ function toggleAllReviews(): void {
     return
   }
   const next: Record<number, boolean> = {}
-  questionReviews.forEach(item => {
+  questionReviews.value.forEach(item => {
     next[item.order] = true
   })
   expandedReviews.value = next
@@ -342,7 +222,7 @@ function initRadarChart(): void {
       trigger: 'item'
     },
     radar: {
-      indicator: dimensions.map(item => ({ name: item.name, max: 100 })),
+      indicator: dimensions.value.map(item => ({ name: item.name, max: 100 })),
       radius: '62%',
       center: ['50%', '52%'],
       splitNumber: 4,
@@ -384,7 +264,7 @@ function initRadarChart(): void {
         },
         data: [
           {
-            value: dimensions.map(item => item.score),
+            value: dimensions.value.map(item => item.score),
             name: '能力评分'
           }
         ]
@@ -399,6 +279,7 @@ function handleResize(): void {
 }
 
 onMounted(async () => {
+  await loadReport()
   await nextTick()
   initRadarChart()
   window.addEventListener('resize', handleResize)

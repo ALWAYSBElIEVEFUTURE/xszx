@@ -49,7 +49,15 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // 登录、注册、找回密码等账号接口及公开站点配置（D4-23）
                         .requestMatchers("/api/portal/v1/auth/**", "/api/portal/v1/settings").permitAll()
-                        // 游客可浏览的公开只读接口在对应业务模块接入时补充登记
+                        // 游客可浏览的公开只读内容（04 文档 D4-2：题库中心开放浏览）
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/portal/v1/home/platform-stats",
+                                "/api/portal/v1/home/hot-stages",
+                                "/api/portal/v1/subjects",
+                                "/api/portal/v1/subjects/*/stages",
+                                "/api/portal/v1/questions",
+                                "/api/portal/v1/questions/*",
+                                "/api/portal/v1/practice/pool").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(authenticationEntryPoint)

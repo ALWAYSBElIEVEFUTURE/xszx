@@ -2,12 +2,11 @@
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { portalApi } from '@/api/portal'
 import {
   MOBILE_PATTERN,
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
-  createMockCodeVerifier,
-  mockSendSms,
   useSmsCountdown
 } from '@/mock/auth'
 
@@ -34,7 +33,6 @@ const resetToken = ref('')
 const resetTokenExpiresAt = ref(0)
 
 const { countdown, isCounting, start: startCountdown } = useSmsCountdown()
-const codeVerifier = createMockCodeVerifier()
 
 const steps = [
   { step: 1, label: '验证手机' },
@@ -48,26 +46,26 @@ function stepClass(step: number): string {
   return ''
 }
 
-function handleSendCode() {
+async function handleSendCode() {
   const mobile = step1Form.mobile.trim()
   if (!MOBILE_PATTERN.test(mobile)) {
     ElMessage.warning('请输入正确的手机号')
     return
   }
 
-  const result = mockSendSms(mobile, 'reset')
-  if (!result.ok) {
-    ElMessage.warning(result.message)
-    return
+  try {
+    const result = await portalApi.sendSmsCode(mobile, 'reset')
+    codeSent.value = true
+    startCountdown()
+    ElMessage.success(result.devCode
+      ? `验证码已发送（开发环境验证码：${result.devCode}）`
+      : '验证码已发送')
+  } catch {
+    // 错误提示由请求拦截器统一处理
   }
-
-  codeVerifier.reset()
-  codeSent.value = true
-  startCountdown()
-  ElMessage.success(result.message)
 }
 
-function handleVerifyMobile() {
+async function handleVerifyMobile() {
   const mobile = step1Form.mobile.trim()
   if (!MOBILE_PATTERN.test(mobile)) {
     ElMessage.warning('请输入正确的手机号')
@@ -88,19 +86,17 @@ function handleVerifyMobile() {
     return
   }
 
-  const verified = codeVerifier.verify(code)
-  if (!verified.ok) {
-    ElMessage.warning(verified.message)
-    return
+  try {
+    const result = await portalApi.verifyResetCode(mobile, code)
+    resetToken.value = result.resetToken
+    resetTokenExpiresAt.value = Date.now() + RESET_TOKEN_TTL_MS
+    currentStep.value = 2
+  } catch {
+    // 错误提示由请求拦截器统一处理
   }
-
-  // Mock P-A05：验证通过后发放一次性重置令牌（TTL 10 分钟）
-  resetToken.value = `mock-reset-token-${Date.now()}`
-  resetTokenExpiresAt.value = Date.now() + RESET_TOKEN_TTL_MS
-  currentStep.value = 2
 }
 
-function handleResetPassword() {
+async function handleResetPassword() {
   const tokenValid =
     Boolean(resetToken.value) &&
     resetTokenExpiresAt.value > Date.now()
@@ -109,7 +105,6 @@ function handleResetPassword() {
     resetTokenExpiresAt.value = 0
     codeSent.value = false
     step1Form.code = ''
-    codeVerifier.reset()
     currentStep.value = 1
     ElMessage.warning('重置令牌已失效，请重新验证手机号')
     return
@@ -138,11 +133,15 @@ function handleResetPassword() {
     return
   }
 
-  // Mock P-A06：重置成功后令牌立即失效
-  resetToken.value = ''
-  resetTokenExpiresAt.value = 0
-  currentStep.value = 3
-  ElMessage.success('密码重置成功')
+  try {
+    await portalApi.resetPassword(resetToken.value, password)
+    resetToken.value = ''
+    resetTokenExpiresAt.value = 0
+    currentStep.value = 3
+    ElMessage.success('密码重置成功')
+  } catch {
+    // 错误提示由请求拦截器统一处理
+  }
 }
 
 function goLogin() {

@@ -1,372 +1,620 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { portalApi } from '@/api/portal'
 import { useSiteStore } from '@/store/site'
+import { useUserStore } from '@/store/user'
 
-interface PageCard {
-  icon: string
-  name: string
-  file: string
-  desc: string
-  to: string
-  tag?: string
+interface HeroStat {
+  label: string
+  target: number
+  suffix: string
+  value: number
 }
 
-const siteStore = useSiteStore()
-const adminBase = computed(() => import.meta.env.VITE_ADMIN_BASE_URL || '/admin/')
+interface DailyStat {
+  date: string
+  count: number
+}
 
-onMounted(() => {
-  siteStore.load()
+const router = useRouter()
+const siteStore = useSiteStore()
+const userStore = useUserStore()
+
+const adminLoginUrl = computed(
+  () => import.meta.env.VITE_ADMIN_LOGIN_URL || `${import.meta.env.VITE_ADMIN_BASE_URL || '/admin/'}login`
+)
+
+const userName = computed(() => String(userStore.profile?.username || '学员'))
+const isAdminAccount = computed(() => false)
+const userAvatarText = computed(() => {
+  const name = userName.value.trim()
+  return name ? name.charAt(0).toUpperCase() : 'M'
+})
+const userAvatarUrl = computed(() => {
+  const avatar = userStore.profile?.avatar
+  if (typeof avatar === 'string' && avatar) return avatar
+  return siteStore.defaultAvatar || ''
+})
+const avatarLoadFailed = ref(false)
+watch(userAvatarUrl, () => {
+  avatarLoadFailed.value = false
 })
 
-function adminUrl(path: string): string {
-  return `${adminBase.value}${path}`
+function go(path: string) {
+  router.push(path)
 }
 
-const portalCards: PageCard[] = [
-  {
-    icon: '🏠',
-    name: '首页',
-    file: 'portal/index.html',
-    desc: '平台介绍、快速开始入口、学习统计、热门阶段',
-    to: '/'
-  },
-  {
-    icon: '🔐',
-    name: '登录',
-    file: 'portal/login.html',
-    desc: '账号密码 / 手机验证码双 Tab，含第三方登录入口',
-    to: '/login'
-  },
-  {
-    icon: '📝',
-    name: '注册',
-    file: 'portal/register.html',
-    desc: '手机号注册、密码强度检测、协议勾选校验',
-    to: '/register'
-  },
-  {
-    icon: '🔑',
-    name: '找回密码',
-    file: 'portal/forgot-password.html',
-    desc: '验证手机 → 重置密码 → 完成 三步式流程',
-    to: '/forgot-password'
-  },
-  {
-    icon: '👤',
-    name: '个人中心',
-    file: 'portal/profile.html',
-    desc: '头像与资料维护、学习数据统计',
-    to: '/profile'
-  },
-  {
-    icon: '📚',
-    name: '题库',
-    file: 'portal/questions.html',
-    desc: '学科 → 阶段 → 题目三级浏览，查看解析 / 开始练习',
-    to: '/questions'
-  },
-  {
-    icon: '✍️',
-    name: '刷题练习',
-    file: 'portal/practice.html',
-    desc: '顺序 / 随机模式、答题卡、简答题 AI 批改、断点续做',
-    to: '/practice'
-  },
-  {
-    icon: '📕',
-    name: '错题本',
-    file: 'portal/wrong-book.html',
-    desc: '浏览 / 重做双模式，连续答对 3 次自动标记已掌握',
-    to: '/wrong-book'
-  },
-  {
-    icon: '🗺️',
-    name: '学习路线',
-    file: 'portal/routes.html',
-    desc: '按学科查看路线，课程按顺序外跳 B 站学习',
-    to: '/routes'
-  },
-  {
-    icon: '⚙️',
-    name: 'AI 面试配置',
-    file: 'portal/ai-config.html',
-    desc: '选择技术方向、难度、题目数量（3/5/8/10/15）',
-    to: '/interview/config'
-  },
-  {
-    icon: '🤖',
-    name: 'AI 模拟面试',
-    file: 'portal/ai-interview.html',
-    desc: '对话式面试、语音输入与播报、实时评分',
-    to: '/interview/session'
-  },
-  {
-    icon: '📊',
-    name: '面试报告',
-    file: 'portal/interview-report.html',
-    desc: '综合评分、能力分析、优缺点与改进建议',
-    to: '/interview/report'
-  },
-  {
-    icon: '🗂️',
-    name: '面试记录',
-    file: 'portal/interview-history.html',
-    desc: '历史面试列表、分数统计、查看报告 / 再来一次',
-    to: '/interview/history'
-  }
-]
+async function handleLogout() {
+  await userStore.logout()
+  router.push({ name: 'login' })
+}
 
-const adminCards: PageCard[] = [
-  {
-    icon: '🔑',
-    name: '后台登录',
-    tag: '入口',
-    file: 'admin/login.html',
-    desc: '管理员登录，默认账号 admin / 123456',
-    to: 'login'
-  },
-  {
-    icon: '📊',
-    name: '数据看板',
-    file: 'admin/index.html',
-    desc: '统计卡片、用户增长趋势、题目学科分布、最近活动',
-    to: 'dashboard'
-  },
-  {
-    icon: '📚',
-    name: '学科管理',
-    file: 'admin/subjects.html',
-    desc: '学科增删改与排序，学科下阶段维护',
-    to: 'subjects'
-  },
-  {
-    icon: '🎬',
-    name: 'B站课程库',
-    file: 'admin/courses.html',
-    desc: '课程维护、所属学科（含「其他学科」）、批量导入',
-    to: 'courses'
-  },
-  {
-    icon: '📝',
-    name: '题库管理',
-    file: 'admin/questions.html',
-    desc: '题目 CRUD、审核上下架、Excel 导入导出',
-    to: 'questions'
-  },
-  {
-    icon: '💬',
-    name: '面试题库管理',
-    file: 'admin/question-bank.html',
-    desc: '跨学科面试题、Excel 导入（6 列）、手工录入、主题难度维护',
-    to: 'interview-bank'
-  },
-  {
-    icon: '🗺️',
-    name: '学习路线管理',
-    file: 'admin/routes.html',
-    desc: '路线与关联课程、课程顺序调整、学员视角预览',
-    to: 'routes'
-  },
-  {
-    icon: '🎓',
-    name: '学员管理',
-    file: 'admin/students.html',
-    desc: '前台注册学员列表、学习统计与面试记录详情',
-    to: 'students'
-  },
-  {
-    icon: '👥',
-    name: '用户管理',
-    file: 'admin/users.html',
-    desc: '后台账号维护、角色分配、重置密码',
-    to: 'users'
-  },
-  {
-    icon: '🛡️',
-    name: '角色管理',
-    file: 'admin/roles.html',
-    desc: '超级管理员 / 内容审核 / 运营人员，6 组 25 项权限配置',
-    to: 'roles'
-  },
-  {
-    icon: '📋',
-    name: '操作日志',
-    file: 'admin/logs.html',
-    desc: '日志查询、类型筛选、导出与清空',
-    to: 'logs'
-  },
-  {
-    icon: '⚙️',
-    name: '系统设置',
-    file: 'admin/settings.html',
-    desc: '基本信息设置：平台名称、描述、Logo、默认头像',
-    to: 'settings'
+// ============================
+// Hero 平台数据（来自后端统计，递增动画）
+// ============================
+const heroStats = reactive<HeroStat[]>([
+  { label: '精选面试题', target: 0, suffix: '', value: 0 },
+  { label: '注册学员', target: 0, suffix: '', value: 0 },
+  { label: 'AI面试次数', target: 0, suffix: '', value: 0 },
+  { label: '好评率', target: 0, suffix: '%', value: 0 }
+])
+
+let countUpFrame = 0
+
+function animateCountUp() {
+  const duration = 1200
+  let startTime: number | null = null
+  const step = (timestamp: number) => {
+    if (startTime === null) startTime = timestamp
+    const progress = Math.min((timestamp - startTime) / duration, 1)
+    const eased = 1 - Math.pow(1 - progress, 3)
+    heroStats.forEach((stat) => {
+      stat.value = progress < 1 ? Math.floor(eased * stat.target) : stat.target
+    })
+    if (progress < 1) {
+      countUpFrame = requestAnimationFrame(step)
+    }
   }
-]
+  countUpFrame = requestAnimationFrame(step)
+}
+
+function formatStatValue(stat: HeroStat): string {
+  return `${stat.value.toLocaleString()}${stat.suffix}`
+}
+
+async function loadPlatformStats() {
+  try {
+    const stats = await portalApi.platformStats()
+    heroStats[0].target = Number(stats.questionCount || 0)
+    heroStats[1].target = Number(stats.studentCount || 0)
+    heroStats[2].target = Number(stats.interviewCount || 0)
+    heroStats[3].target = Number(stats.goodRate || 0)
+  } catch {
+    // 统计加载失败时保持 0
+  }
+  animateCountUp()
+}
+
+// ============================
+// 学习统计与近 7 天练习（来自后端学习概览）
+// ============================
+const studyStats = reactive({
+  totalPracticed: 0,
+  accuracy: 0,
+  currentStreak: 0
+})
+const weekTrend = ref<DailyStat[]>([])
+const todayCount = ref(0)
+
+const dailyBars = computed(() => {
+  const list = weekTrend.value || []
+  let maxCount = 1
+  list.forEach((item) => {
+    if (item.count > maxCount) maxCount = item.count
+  })
+  return list.map((item, index) => {
+    const heightPercent = (item.count / maxCount) * 100
+    return {
+      date: item.date,
+      count: item.count,
+      isToday: index === list.length - 1,
+      height: Math.max(heightPercent, 6)
+    }
+  })
+})
+
+async function loadLearningOverview() {
+  if (!userStore.isLoggedIn) {
+    studyStats.totalPracticed = 0
+    studyStats.accuracy = 0
+    studyStats.currentStreak = 0
+    weekTrend.value = []
+    todayCount.value = 0
+    return null
+  }
+  try {
+    const overview = await portalApi.learningOverview()
+    PortalDataGuide.value = Boolean(overview.guideFinished)
+    studyStats.currentStreak = Number(overview.learningStats?.consecutiveDays || 0)
+    studyStats.accuracy = Number(overview.learningStats?.accuracyRate || 0)
+    studyStats.totalPracticed = Number(overview.learningStats?.totalPracticeCount || 0)
+    weekTrend.value = overview.weekTrend || []
+    todayCount.value = Number(overview.todayCount || 0)
+    return overview
+  } catch {
+    return null
+  }
+}
+
+// ============================
+// 热门阶段（来自后端已上架题目阶段统计）
+// ============================
+const catalogColors = ['#667eea', '#f093fb', '#4facfe', '#43e97b', '#fa709a', '#fee140', '#a8edea', '#d299c2']
+const hotCatalogs = ref<Array<Record<string, any>>>([])
+
+async function loadHotStages() {
+  try {
+    const stages = await portalApi.hotStages()
+    hotCatalogs.value = (stages || []).map((item: any, index: number) => ({
+      id: String(item.stageId),
+      name: item.stageName,
+      count: Number(item.questionCount || 0),
+      icon: item.icon || '📚',
+      color: catalogColors[index % catalogColors.length]
+    }))
+  } catch {
+    hotCatalogs.value = []
+  }
+}
+
+// ============================
+// 新手引导
+// ============================
+const showOnboarding = ref(false)
+const onboardingLeaving = ref(false)
+let onboardingTimer: ReturnType<typeof setTimeout> | null = null
+const PortalDataGuide = ref<boolean>(false)
+
+function dismissOnboarding() {
+  localStorage.setItem('ob_dismissed', 'true')
+  if (userStore.isLoggedIn) {
+    portalApi.finishGuide().catch(() => {
+      // 忽略引导状态同步失败
+    })
+  }
+  if (onboardingLeaving.value) return
+  onboardingLeaving.value = true
+  onboardingTimer = setTimeout(() => {
+    showOnboarding.value = false
+    onboardingLeaving.value = false
+  }, 300)
+}
+
+onMounted(async () => {
+  siteStore.load()
+  if (userStore.isLoggedIn) {
+    try {
+      await userStore.loadProfile(true)
+    } catch {
+      userStore.clearSession()
+    }
+  }
+  await Promise.all([loadPlatformStats(), loadHotStages(), loadLearningOverview()])
+  const guideFinished = Boolean(PortalDataGuide.value ||
+    (userStore.profile as Record<string, any> | null)?.guideFinished)
+  if (!guideFinished && !localStorage.getItem('ob_dismissed')) {
+    showOnboarding.value = true
+  }
+})
+
+onBeforeUnmount(() => {
+  if (countUpFrame) cancelAnimationFrame(countUpFrame)
+  if (onboardingTimer) clearTimeout(onboardingTimer)
+})
 </script>
 
 <template>
-  <div class="overview-page">
-    <!-- 顶栏 -->
-    <header class="entry-header">
-      <div class="container">
-        <div class="entry-brand">
-          <img v-if="siteStore.logoUrl" :src="siteStore.logoUrl" class="entry-brand-logo" alt="平台 Logo" />
-          <span v-else class="brand-mark" aria-hidden="true"></span>
-          <span>{{ siteStore.siteName }}</span>
-          <span class="entry-brand-tag">页面原型</span>
+  <div class="home-page">
+    <!-- 导航栏 -->
+    <nav class="navbar">
+      <div class="nav-container container">
+        <router-link to="/" class="nav-logo">
+          <img v-if="siteStore.logoUrl" :src="siteStore.logoUrl" class="logo-image" alt="平台 Logo" />
+          <span v-else class="logo-icon brand-mark" aria-hidden="true"></span>
+          <span class="logo-text">{{ siteStore.siteName }}</span>
+        </router-link>
+
+        <div class="nav-menu">
+          <router-link to="/" class="nav-link active">首页</router-link>
+          <router-link to="/routes" class="nav-link">学习路线</router-link>
+          <router-link to="/questions" class="nav-link">题库</router-link>
+          <router-link to="/interview/config" class="nav-link">AI面试</router-link>
         </div>
-        <div class="header-actions">
-          <a href="#portal-group" class="header-btn">学员前台</a>
-          <a :href="adminUrl('login')" target="_blank" rel="noopener noreferrer" class="header-btn">管理后台</a>
+
+        <div class="nav-actions">
+          <template v-if="userStore.isLoggedIn">
+            <div class="nav-user">
+              <div class="user-avatar">
+                <img
+                  v-if="userAvatarUrl && !avatarLoadFailed"
+                  :src="userAvatarUrl"
+                  alt="用户头像"
+                  @error="avatarLoadFailed = true"
+                />
+                <span v-else>{{ userAvatarText }}</span>
+              </div>
+              <span class="user-name">{{ userName }}</span>
+              <div class="user-dropdown">
+                <router-link to="/profile">个人中心</router-link>
+                <router-link to="/wrong-book">我的错题</router-link>
+                <router-link to="/interview/history">面试记录</router-link>
+                <template v-if="isAdminAccount">
+                  <div class="dropdown-divider"></div>
+                  <a :href="adminLoginUrl" target="_blank" rel="noopener noreferrer">管理后台</a>
+                </template>
+                <div class="dropdown-divider"></div>
+                <a href="javascript:void(0)" class="text-danger" @click.prevent="handleLogout">退出登录</a>
+              </div>
+            </div>
+          </template>
+          <template v-else>
+            <router-link to="/login" class="btn btn-sm btn-secondary">登录</router-link>
+            <router-link to="/register" class="btn btn-sm btn-primary">注册</router-link>
+          </template>
         </div>
       </div>
-    </header>
+    </nav>
 
-    <!-- 横幅 -->
-    <section class="entry-hero">
-      <div class="container">
-        <h1>云枢智学 页面原型总览</h1>
-        <p>AI 赋能的智能面试训练平台 · 学员前台 13 页 + 管理后台 12 页</p>
+    <!-- Hero区域 -->
+    <section class="hero-section">
+      <div class="hero-content container">
+        <h1 class="hero-title">AI赋能的智能面试训练平台</h1>
+        <p class="hero-subtitle">海量题库 × AI面试官 × 智能分析，助你轻松拿Offer</p>
+
         <div class="hero-actions">
-          <a href="#portal-group" class="hero-btn hero-btn-primary">进入学员前台 →</a>
-          <a :href="adminUrl('login')" target="_blank" rel="noopener noreferrer" class="hero-btn">
-            进入管理后台 →
-          </a>
+          <router-link to="/questions" class="btn hero-btn hero-btn-secondary">海量题库</router-link>
+          <router-link to="/interview/config" class="btn hero-btn hero-btn-primary">开始AI面试</router-link>
         </div>
+
         <div class="hero-stats">
-          <div>
-            <div class="hero-stat-num">2</div>
-            <div class="hero-stat-label">端（学员前台 / 管理后台）</div>
-          </div>
-          <div>
-            <div class="hero-stat-num">25</div>
-            <div class="hero-stat-label">页面总数</div>
-          </div>
-          <div>
-            <div class="hero-stat-num">8</div>
-            <div class="hero-stat-label">AI 技术学科</div>
-          </div>
-          <div>
-            <div class="hero-stat-num">25</div>
-            <div class="hero-stat-label">后台权限点</div>
+          <div v-for="stat in heroStats" :key="stat.label" class="stat-item">
+            <div class="stat-number">{{ formatStatValue(stat) }}</div>
+            <div class="stat-label">{{ stat.label }}</div>
           </div>
         </div>
       </div>
     </section>
 
-    <main class="entry-main">
+    <!-- 快速开始 -->
+    <section class="quick-start-section">
       <div class="container">
-        <!-- 学员前台 -->
-        <section id="portal-group" class="entry-group">
-          <div class="group-head">
-            <span class="group-title">🖥️ 学员前台</span>
-            <span class="group-count">13 页</span>
-            <span class="group-hint">portal/ · 除登录注册外无需登录，可直接打开</span>
+        <div class="quick-start-bar">
+          <div class="quick-start-card qs-card-random" @click="go('/practice?mode=random')">
+            <div class="qs-icon">🎲</div>
+            <div class="qs-info">
+              <h4>随机练习10题</h4>
+              <p>随机抽取题目，检验知识储备</p>
+            </div>
           </div>
-          <div class="card-grid">
-            <router-link
-              v-for="card in portalCards"
-              :key="card.name"
-              :to="card.to"
-              class="page-card"
-            >
-              <div class="page-icon">{{ card.icon }}</div>
-              <div>
-                <div class="page-name">{{ card.name }}</div>
-                <div class="page-file">{{ card.file }}</div>
-                <div class="page-desc">{{ card.desc }}</div>
-              </div>
-            </router-link>
+          <div class="quick-start-card qs-card-ai" @click="go('/interview/config')">
+            <div class="qs-icon">🤖</div>
+            <div class="qs-info">
+              <h4>开始AI面试</h4>
+              <p>AI面试官模拟真实面试场景</p>
+            </div>
           </div>
-        </section>
-
-        <!-- 管理后台 -->
-        <section class="entry-group">
-          <div class="group-head">
-            <span class="group-title">🛠️ 管理后台</span>
-            <span class="group-count">12 页</span>
-            <span class="group-hint">admin/ · 除登录页外需先登录（默认 admin / 123456）</span>
+          <div class="quick-start-card qs-card-continue" @click="go('/practice?continue=true')">
+            <div class="qs-icon">▶️</div>
+            <div class="qs-info">
+              <h4>继续上次学习</h4>
+              <p>回到上次练习的位置继续刷题</p>
+            </div>
           </div>
-          <div class="card-grid">
-            <a
-              v-for="card in adminCards"
-              :key="card.name"
-              :href="adminUrl(card.to)"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="page-card is-admin"
-            >
-              <div class="page-icon">{{ card.icon }}</div>
-              <div>
-                <div class="page-name">
-                  {{ card.name }}<span v-if="card.tag" class="page-tag">{{ card.tag }}</span>
-                </div>
-                <div class="page-file">{{ card.file }}</div>
-                <div class="page-desc">{{ card.desc }}</div>
-              </div>
-            </a>
+          <div class="quick-start-card qs-card-route" @click="go('/routes')">
+            <div class="qs-icon">🗺️</div>
+            <div class="qs-info">
+              <h4>规划学习路线</h4>
+              <p>根据方向定制专属学习路径</p>
+            </div>
           </div>
-        </section>
-
-        <!-- 说明 -->
-        <section class="entry-note">
-          <h3>使用说明</h3>
-          <ul>
-            <li>· 双击本文件即可在浏览器中打开，也可从 <code>portal/index.html</code> 直接进学员前台</li>
-            <li>· 管理后台除登录页外均校验登录态，直接打开会跳回 <code>admin/login.html</code></li>
-            <li>
-              · 目录约定：学员前台页面在 <code>portal/</code>，管理后台页面在 <code>admin/</code>，公共样式与脚本在
-              <code>css/</code>、<code>js/</code>，两端以 <code>../css/</code>、<code>../js/</code> 引用
-            </li>
-            <li>· 全部使用本地 CSS 与 JS，无需启动服务；页面内数据均为演示数据，不连后端</li>
-          </ul>
-        </section>
+        </div>
       </div>
-    </main>
+    </section>
 
-    <footer class="entry-footer">
-      <div class="container">© 2026 云枢智学 版权所有 | 静态原型，仅用于需求确认与视觉评审</div>
+    <!-- 核心功能 -->
+    <section class="section">
+      <div class="container">
+        <div class="section-title">
+          <h2>核心功能</h2>
+          <p>全方位助力你的面试准备</p>
+        </div>
+
+        <div class="feature-grid">
+          <div class="feature-card" @click="go('/questions')">
+            <div class="feature-icon">📚</div>
+            <h3>海量题库</h3>
+            <p>覆盖Java、Python、前端、数据库等主流技术栈，持续更新</p>
+          </div>
+          <div class="feature-card" @click="go('/interview/config')">
+            <div class="feature-icon">🤖</div>
+            <h3>AI模拟面试</h3>
+            <p>真实模拟面试场景，AI面试官实时评分点评</p>
+          </div>
+          <div class="feature-card" @click="go('/practice')">
+            <div class="feature-icon">✏️</div>
+            <h3>刷题练习</h3>
+            <p>顺序刷题、随机刷题、模拟考试，多种模式</p>
+          </div>
+          <div class="feature-card" @click="go('/routes')">
+            <div class="feature-icon">🗺️</div>
+            <h3>学习路线</h3>
+            <p>9大学科方向，精选B站核心课程，从入门到就业体系化学习</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 继续学习 -->
+    <section class="continue-section">
+      <div class="container">
+        <div class="section-title">
+          <h2>继续学习</h2>
+          <p>坚持每日练习，持续进步</p>
+        </div>
+
+        <div class="continue-grid">
+          <!-- 学习统计 -->
+          <div class="continue-card">
+            <div class="card-header-custom">
+              <h3>📊 学习统计</h3>
+              <span class="card-link" @click="go('/profile')">查看全部 →</span>
+            </div>
+            <div class="stats-badges">
+              <div class="stat-badge-item">
+                <div class="badge-icon">🔥</div>
+                <div class="badge-value streak-value">{{ studyStats.currentStreak }}</div>
+                <div class="badge-label">天连续学习</div>
+              </div>
+              <div class="stat-badge-item">
+                <div class="badge-icon">🎯</div>
+                <div class="badge-value accuracy-value">{{ studyStats.accuracy }}</div>
+                <div class="badge-label">% 正确率</div>
+              </div>
+              <div class="stat-badge-item">
+                <div class="badge-icon">📝</div>
+                <div class="badge-value total-value">{{ studyStats.totalPracticed }}</div>
+                <div class="badge-label">总练习数</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 每日练习趋势 -->
+          <div class="continue-card">
+            <div class="card-header-custom">
+              <h3>📈 近7天练习</h3>
+              <span class="today-tip">
+                今日已刷 <strong>{{ todayCount }}</strong> 题
+              </span>
+            </div>
+            <div class="chart-container">
+              <div class="bar-chart">
+                <div
+                  v-for="bar in dailyBars"
+                  :key="bar.date"
+                  class="bar-item"
+                  :class="{ today: bar.isToday }"
+                >
+                  <div class="bar-wrapper">
+                    <span class="bar-value">{{ bar.count }}</span>
+                    <div class="bar" :style="{ height: `${bar.height}%` }"></div>
+                    <span class="bar-label">{{ bar.date }}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 热门阶段 -->
+    <section class="section hot-stage-section">
+      <div class="container">
+        <div class="section-title">
+          <h2>热门阶段</h2>
+          <p>选择你的技术方向，开始学习</p>
+        </div>
+
+        <div class="category-grid">
+          <div
+            v-for="item in hotCatalogs"
+            :key="item.id"
+            class="category-card"
+            @click="go(`/questions?catalog=${item.id}`)"
+          >
+            <div
+              class="category-icon"
+              :style="{ background: `linear-gradient(135deg, ${item.color}20 0%, ${item.color}10 100%)` }"
+            >
+              {{ item.icon }}
+            </div>
+            <div class="category-info">
+              <h4>{{ item.name }}</h4>
+              <p>{{ item.count }} 道题目</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- AI面试介绍 -->
+    <section class="ai-section">
+      <div class="container">
+        <div class="ai-content">
+          <div class="ai-info">
+            <span class="ai-badge">🤖 AI驱动</span>
+            <h2>AI模拟面试官</h2>
+            <p>
+              基于RAG知识库和大语言模型，打造真实的面试体验。AI面试官会根据你的回答实时调整问题难度，并给出专业的评分和建议。
+            </p>
+
+            <div class="ai-features">
+              <div class="ai-feature-item">
+                <span>✓</span>
+                <span>智能出题，千人千面</span>
+              </div>
+              <div class="ai-feature-item">
+                <span>✓</span>
+                <span>实时评分，即时反馈</span>
+              </div>
+              <div class="ai-feature-item">
+                <span>✓</span>
+                <span>面试报告，精准分析</span>
+              </div>
+              <div class="ai-feature-item">
+                <span>✓</span>
+                <span>海量知识，持续更新</span>
+              </div>
+            </div>
+
+            <router-link to="/interview/config" class="btn btn-primary hero-btn">立即体验</router-link>
+          </div>
+
+          <div class="ai-demo">
+            <div class="demo-header">
+              <div class="demo-avatar">🤖</div>
+              <div class="demo-title">
+                <h4>AI面试官</h4>
+                <p>正在面试中...</p>
+              </div>
+            </div>
+
+            <div class="demo-chat">
+              <div class="chat-message ai">
+                你好，我是你的AI面试官。今天我们来进行一场AI应用开发的面试，请问你有多少年的AI应用开发经验？
+              </div>
+              <div class="chat-message user">
+                我有2年的AI应用开发经验，主要做RAG检索增强和Agent智能体项目。
+              </div>
+              <div class="chat-message ai">
+                很好。那请问你对Spring的IoC和DI有什么理解？能举例说明吗？
+              </div>
+            </div>
+
+            <div class="demo-input">
+              <input type="text" placeholder="输入你的回答..." />
+              <button type="button" @click="go('/interview/config')">➤</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 底部 -->
+    <footer class="footer">
+      <div class="container">
+        <div class="footer-content">
+          <div class="footer-brand">
+            <h3>
+              <span class="logo-icon brand-mark" aria-hidden="true"></span>
+              {{ siteStore.siteName }}
+            </h3>
+            <p>AI赋能的智能面试训练平台，助力每一位开发者拿到心仪的Offer。</p>
+          </div>
+          <div class="footer-links">
+            <h4>产品</h4>
+            <ul>
+              <li><router-link to="/routes">学习路线</router-link></li>
+              <li><router-link to="/questions">题库</router-link></li>
+              <li><router-link to="/interview/config">AI面试</router-link></li>
+            </ul>
+          </div>
+          <div class="footer-links">
+            <h4>支持</h4>
+            <ul>
+              <li><a href="#" @click.prevent>帮助中心</a></li>
+              <li><a href="#" @click.prevent>意见反馈</a></li>
+              <li><a href="#" @click.prevent>联系我们</a></li>
+            </ul>
+          </div>
+          <div class="footer-links">
+            <h4>关于</h4>
+            <ul>
+              <li><a href="#" @click.prevent>关于我们</a></li>
+              <li><a href="#" @click.prevent>用户协议</a></li>
+              <li><a href="#" @click.prevent>隐私政策</a></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="footer-bottom">
+          <p>&copy; 2026 云枢智学 版权所有 | 京ICP备XXXXXXXX号</p>
+          <p class="footer-admin-entry">
+            <a :href="adminLoginUrl" title="管理后台入口">⚙ 管理后台</a>
+          </p>
+        </div>
+      </div>
     </footer>
+
+    <!-- 新手引导遮罩层 -->
+    <div
+      v-if="showOnboarding"
+      class="onboarding-overlay"
+      :class="{ 'is-leaving': onboardingLeaving }"
+    >
+      <div class="onboarding-modal">
+        <div class="ob-welcome-icon">🚀</div>
+        <h2>欢迎来到云枢智学</h2>
+        <p class="ob-subtitle">三步开启你的面试备战之旅</p>
+
+        <div class="ob-dots">
+          <span class="ob-dot active"></span>
+          <span class="ob-dot"></span>
+          <span class="ob-dot"></span>
+        </div>
+
+        <div class="ob-steps">
+          <div class="ob-step">
+            <span class="ob-step-num">1</span>
+            <span class="ob-step-icon">📂</span>
+            <div class="ob-step-info">
+              <h5>选择技术方向</h5>
+              <p>在热门阶段中选择你要准备的技术栈，Java、前端、Python等任你挑选</p>
+            </div>
+          </div>
+          <div class="ob-step">
+            <span class="ob-step-num">2</span>
+            <span class="ob-step-icon">✏️</span>
+            <div class="ob-step-info">
+              <h5>开始刷题练习</h5>
+              <p>顺序刷题、随机刷题、模拟考试多种模式，AI智能推荐提升效率</p>
+            </div>
+          </div>
+          <div class="ob-step">
+            <span class="ob-step-num">3</span>
+            <span class="ob-step-icon">🤖</span>
+            <div class="ob-step-info">
+              <h5>AI面试检验</h5>
+              <p>AI面试官模拟真实面试，智能评分点评，精准定位知识薄弱点</p>
+            </div>
+          </div>
+        </div>
+
+        <button class="ob-start-btn" type="button" @click="dismissOnboarding">开始学习</button>
+        <button class="ob-skip" type="button" @click="dismissOnboarding">跳过引导</button>
+      </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
-/* 入口页特有样式（对齐 prototype/index.html） */
-.overview-page {
-  min-height: 100vh;
-  background: var(--bg-color);
-}
-
-.entry-header {
-  background: var(--bg-white);
-  border-bottom: 1px solid var(--border-light);
-  position: sticky;
-  top: 0;
-  z-index: 10;
-}
-
-.entry-header .container {
-  height: 64px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.entry-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 20px;
-  font-weight: 700;
+.home-page {
+  padding-top: 64px;
   color: var(--text-primary);
 }
 
-.entry-brand .brand-mark {
-  font-size: 26px;
-}
-
-.entry-brand-logo {
+.logo-image {
   width: 28px;
   height: 28px;
   object-fit: contain;
@@ -375,244 +623,985 @@ const adminCards: PageCard[] = [
   display: block;
 }
 
-.entry-brand-tag {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--text-secondary);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-round);
-  padding: 2px 10px;
+.nav-actions .btn + .btn {
+  margin-left: 8px;
 }
 
-.header-actions {
-  display: flex;
-  gap: 10px;
+.user-avatar {
+  overflow: hidden;
+  border-radius: 50%;
+  flex: none;
 }
 
-.header-btn {
-  padding: 8px 16px;
-  font-size: 13px;
-  border-radius: var(--radius-round);
-  border: 1px solid var(--border-color);
-  color: var(--text-regular);
-  background: var(--bg-white);
+.user-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  border-radius: 50%;
 }
 
-.header-btn:hover {
-  border-color: var(--primary-color);
-  color: var(--primary-color);
+/* Hero 区域 */
+.hero-section {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  padding: 80px 0;
+  color: white;
+  text-align: center;
+  position: relative;
+  overflow: hidden;
 }
 
-.entry-hero {
-  background: var(--brand-gradient);
-  color: #fff;
-  padding: 56px 0;
+.hero-section::before {
+  content: '';
+  position: absolute;
+  top: -50%;
+  left: -50%;
+  width: 200%;
+  height: 200%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.1) 0%, transparent 60%);
+  animation: pulse 8s ease-in-out infinite;
 }
 
-.entry-hero h1 {
-  font-size: 36px;
+@keyframes pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.1);
+  }
+}
+
+.hero-content {
+  position: relative;
+  z-index: 1;
+}
+
+.hero-title {
+  font-size: 48px;
   font-weight: 700;
-  line-height: 1.3;
+  margin-bottom: 16px;
+  animation: fadeInUp 0.8s ease;
 }
 
-.entry-hero p {
-  font-size: 16px;
+.hero-subtitle {
+  font-size: 20px;
   opacity: 0.9;
-  margin-top: 12px;
+  margin-bottom: 40px;
+  animation: fadeInUp 0.8s ease 0.2s backwards;
 }
 
 .hero-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 28px;
+  gap: 16px;
+  justify-content: center;
+  animation: fadeInUp 0.8s ease 0.4s backwards;
 }
 
 .hero-btn {
-  padding: 12px 24px;
-  font-size: 15px;
-  font-weight: 600;
-  border-radius: var(--radius-round);
-  color: #fff;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1px solid rgba(255, 255, 255, 0.5);
-}
-
-.hero-btn:hover {
-  background: rgba(255, 255, 255, 0.26);
-  color: #fff;
+  padding: 16px 32px;
+  font-size: 16px;
+  border-radius: 30px;
 }
 
 .hero-btn-primary {
-  background: #fff;
+  background: white;
   color: #667eea;
-  border-color: #fff;
 }
 
 .hero-btn-primary:hover {
-  background: #fff;
-  color: #764ba2;
+  transform: translateY(-3px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  color: #667eea;
+}
+
+.hero-btn-secondary {
+  background: rgba(255, 255, 255, 0.2);
+  color: white;
+  border: 2px solid white;
+}
+
+.hero-btn-secondary:hover {
+  background: rgba(255, 255, 255, 0.3);
+  color: white;
 }
 
 .hero-stats {
   display: flex;
-  flex-wrap: wrap;
-  gap: 40px;
-  margin-top: 36px;
-}
-
-.hero-stat-num {
-  font-size: 26px;
-  font-weight: 700;
-}
-
-.hero-stat-label {
-  font-size: 13px;
-  opacity: 0.85;
-  margin-top: 2px;
-}
-
-.entry-main {
-  padding: 36px 0 60px;
-}
-
-.entry-group + .entry-group {
-  margin-top: 44px;
-}
-
-.group-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.group-title {
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.group-count {
-  font-size: 12px;
-  color: var(--text-secondary);
-  background: var(--bg-white);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-round);
-  padding: 2px 10px;
-}
-
-.group-hint {
-  font-size: 13px;
-  color: var(--text-secondary);
-  margin-left: auto;
-}
-
-.card-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 14px;
-}
-
-.page-card {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  background: var(--bg-white);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-lg);
-  padding: 16px;
-  transition: var(--transition);
-}
-
-.page-card:hover {
-  transform: translateY(-3px);
-  box-shadow: var(--shadow-md);
-  border-color: var(--primary-light);
-}
-
-.page-icon {
-  flex: none;
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
   justify-content: center;
-  font-size: 20px;
-  border-radius: 10px;
-  background: #f0f5ff;
+  gap: 60px;
+  margin-top: 60px;
+  animation: fadeInUp 0.8s ease 0.6s backwards;
 }
 
-.page-card.is-admin .page-icon {
-  background: #f4f4f7;
+.stat-item {
+  text-align: center;
 }
 
-.page-name {
-  font-size: 15px;
-  font-weight: 600;
+.stat-number {
+  font-size: 42px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.stat-label {
+  font-size: 14px;
+  opacity: 0.8;
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(30px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 通用区块 */
+.section {
+  padding: 80px 0;
+}
+
+.section-title {
+  text-align: center;
+  margin-bottom: 48px;
+}
+
+.section-title h2 {
+  font-size: 32px;
+  font-weight: 700;
   color: var(--text-primary);
-}
-
-.page-file {
-  font-family: Consolas, Monaco, 'Courier New', monospace;
-  font-size: 12px;
-  color: var(--primary-color);
-  margin-top: 2px;
-}
-
-.page-desc {
-  font-size: 13px;
-  color: var(--text-regular);
-  margin-top: 6px;
-  line-height: 1.5;
-}
-
-.page-tag {
-  display: inline-block;
-  font-size: 11px;
-  color: var(--warning-color);
-  background: #fdf6ec;
-  border-radius: var(--radius-round);
-  padding: 1px 8px;
-  margin-left: 6px;
-  vertical-align: middle;
-}
-
-.entry-note {
-  margin-top: 44px;
-  background: var(--bg-white);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-lg);
-  padding: 24px;
-}
-
-.entry-note h3 {
-  font-size: 16px;
-  font-weight: 600;
   margin-bottom: 12px;
 }
 
-.entry-note ul {
-  font-size: 13px;
-  color: var(--text-regular);
-  line-height: 2;
+.section-title p {
+  color: var(--text-secondary);
+  font-size: 16px;
 }
 
-.entry-note code {
-  font-family: Consolas, Monaco, 'Courier New', monospace;
-  font-size: 12px;
-  color: var(--primary-dark);
-  background: #f5f7fa;
-  border-radius: var(--radius-sm);
-  padding: 1px 6px;
+/* 核心功能 */
+.feature-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 24px;
 }
 
-.entry-footer {
-  border-top: 1px solid var(--border-light);
-  background: var(--bg-white);
-  padding: 24px 0;
+.feature-card {
+  background: white;
+  border-radius: 16px;
+  padding: 32px 24px;
   text-align: center;
+  transition: all 0.3s ease;
+  cursor: pointer;
+}
+
+.feature-card:hover {
+  transform: translateY(-8px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.1);
+}
+
+.feature-icon {
+  width: 72px;
+  height: 72px;
+  margin: 0 auto 20px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 36px;
+}
+
+.feature-card h3 {
+  font-size: 18px;
+  font-weight: 600;
+  margin-bottom: 10px;
+  color: var(--text-primary);
+}
+
+.feature-card p {
+  font-size: 14px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+/* 快速开始 */
+.quick-start-section {
+  background: #fff;
+  padding: 40px 0;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.quick-start-bar {
+  display: flex;
+  gap: 20px;
+  justify-content: center;
+}
+
+.quick-start-card {
+  flex: 1;
+  max-width: 360px;
+  border-radius: 16px;
+  padding: 28px 24px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  cursor: pointer;
+  transition: all 0.4s ease;
+  position: relative;
+  overflow: hidden;
+  color: white;
+  border: none;
+}
+
+.quick-start-card::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.15), transparent);
+  transition: left 0.5s ease;
+}
+
+.quick-start-card:hover::after {
+  left: 100%;
+}
+
+.quick-start-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+}
+
+.qs-icon {
+  width: 56px;
+  height: 56px;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  flex-shrink: 0;
+}
+
+.qs-info {
+  flex: 1;
+}
+
+.qs-info h4 {
+  font-size: 17px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.qs-info p {
+  font-size: 13px;
+  opacity: 0.85;
+  margin: 0;
+}
+
+.qs-card-random {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+}
+
+.qs-card-ai {
+  background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+}
+
+.qs-card-continue {
+  background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+}
+
+.qs-card-route {
+  background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);
+}
+
+/* 继续学习 */
+.continue-section {
+  background: var(--bg-color);
+  padding: 60px 0;
+}
+
+.continue-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+}
+
+.continue-card {
+  background: white;
+  border-radius: 16px;
+  padding: 28px;
+  transition: all 0.3s ease;
+}
+
+.continue-card:hover {
+  box-shadow: var(--shadow-md);
+}
+
+.card-header-custom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+
+.card-header-custom h3 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.card-link {
+  font-size: 13px;
+  color: var(--primary-color);
+  cursor: pointer;
+}
+
+.card-link:hover {
+  text-decoration: underline;
+}
+
+.today-tip {
   font-size: 13px;
   color: var(--text-secondary);
+}
+
+.today-tip strong {
+  color: var(--primary-color);
+}
+
+/* 学习统计徽章 */
+.stats-badges {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+
+.stat-badge-item {
+  text-align: center;
+  padding: 20px 12px;
+  background: var(--bg-color);
+  border-radius: 12px;
+}
+
+.badge-icon {
+  font-size: 28px;
+  margin-bottom: 8px;
+}
+
+.badge-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.badge-value.streak-value {
+  color: #f5576c;
+}
+
+.badge-value.accuracy-value {
+  color: var(--success-color);
+}
+
+.badge-value.total-value {
+  color: var(--primary-color);
+}
+
+.badge-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 4px;
+}
+
+/* 柱状图 */
+.chart-container {
+  padding-top: 8px;
+}
+
+.bar-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  height: 140px;
+  padding-bottom: 28px;
+  position: relative;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.bar-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  justify-content: flex-end;
+}
+
+.bar-wrapper {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  justify-content: flex-end;
+}
+
+.bar {
+  width: 100%;
+  max-width: 36px;
+  border-radius: 6px 6px 0 0;
+  background: linear-gradient(180deg, #667eea 0%, #764ba2 100%);
+  transition: height 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+  min-height: 4px;
+  position: relative;
+}
+
+.bar-label {
+  font-size: 11px;
+  color: var(--text-secondary);
+  position: absolute;
+  bottom: -24px;
+  white-space: nowrap;
+}
+
+.bar-value {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.bar-item.today .bar {
+  background: linear-gradient(180deg, #f093fb 0%, #f5576c 100%);
+}
+
+.bar-item.today .bar-value {
+  color: #f5576c;
+}
+
+/* 热门阶段 */
+.hot-stage-section {
+  background: #f8f9fe;
+}
+
+.category-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 20px;
+}
+
+.category-card {
+  background: white;
+  border-radius: 12px;
+  padding: 24px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  transition: all 0.3s ease;
+  cursor: pointer;
+}
+
+.category-card:hover {
+  transform: translateX(8px);
+  box-shadow: var(--shadow-md);
+}
+
+.category-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  flex: none;
+  background: linear-gradient(135deg, #f5f7fa 0%, #e4e7ed 100%);
+}
+
+.category-info h4 {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 4px;
+}
+
+.category-info p {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+/* AI面试入口 */
+.ai-section {
+  background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+  padding: 80px 0;
+  color: white;
+}
+
+.ai-content {
+  display: flex;
+  align-items: center;
+  gap: 60px;
+}
+
+.ai-info {
+  flex: 1;
+}
+
+.ai-badge {
+  display: inline-block;
+  padding: 6px 16px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 20px;
+  font-size: 13px;
+  margin-bottom: 20px;
+}
+
+.ai-info h2 {
+  font-size: 36px;
+  font-weight: 700;
+  margin-bottom: 16px;
+}
+
+.ai-info p {
+  font-size: 16px;
+  opacity: 0.8;
+  margin-bottom: 32px;
+  line-height: 1.8;
+}
+
+.ai-features {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+  margin-bottom: 32px;
+}
+
+.ai-feature-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.ai-feature-item span:first-child {
+  width: 24px;
+  height: 24px;
+  background: rgba(103, 194, 58, 0.2);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+}
+
+.ai-demo {
+  flex: 1;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 20px;
+  padding: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.demo-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.demo-avatar {
+  width: 48px;
+  height: 48px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+}
+
+.demo-title h4 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.demo-title p {
+  font-size: 12px;
+  opacity: 0.7;
+  margin: 0;
+}
+
+.demo-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.chat-message {
+  max-width: 80%;
+  padding: 12px 16px;
+  border-radius: 16px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.chat-message.ai {
+  background: rgba(103, 194, 58, 0.2);
+  border-bottom-left-radius: 4px;
+}
+
+.chat-message.user {
+  background: rgba(64, 158, 255, 0.3);
+  align-self: flex-end;
+  border-bottom-right-radius: 4px;
+}
+
+.demo-input {
+  margin-top: 20px;
+  display: flex;
+  gap: 12px;
+}
+
+.demo-input input {
+  flex: 1;
+  padding: 12px 16px;
+  border-radius: 24px;
+  border: none;
+  background: rgba(255, 255, 255, 0.1);
+  color: white;
+  font-size: 14px;
+  outline: none;
+}
+
+.demo-input input::placeholder {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.demo-input button {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: none;
+  background: var(--primary-color);
+  color: white;
+  cursor: pointer;
+  font-size: 18px;
+}
+
+/* 底部 */
+.footer {
+  background: #1a1a2e;
+  padding: 60px 0 30px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.footer-content {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr 1fr;
+  gap: 40px;
+  margin-bottom: 40px;
+}
+
+/* 标记是块级元素，h3 不改成 flex 的话会和文字断成两行 */
+.footer-brand h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: white;
+  font-size: 24px;
+  margin-bottom: 16px;
+}
+
+.footer-brand p {
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.footer-links h4 {
+  color: white;
+  font-size: 16px;
+  margin-bottom: 20px;
+}
+
+.footer-links ul {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.footer-links a {
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 14px;
+  transition: var(--transition);
+}
+
+.footer-links a:hover {
+  color: white;
+}
+
+.footer-bottom {
+  padding-top: 30px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  text-align: center;
+  font-size: 13px;
+}
+
+.footer-admin-entry {
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.footer-admin-entry a {
+  color: #909399;
+  opacity: 0.5;
+  transition: opacity 0.2s;
+}
+
+.footer-admin-entry a:hover {
+  opacity: 1;
+}
+
+/* 新手引导遮罩层 */
+.onboarding-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0, 0, 0, 0.65);
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: fadeIn 0.4s ease;
+  transition: opacity 0.3s ease;
+}
+
+.onboarding-overlay.is-leaving {
+  opacity: 0;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.onboarding-modal {
+  background: white;
+  border-radius: 20px;
+  padding: 40px 36px;
+  max-width: 520px;
+  width: 90%;
+  text-align: center;
+  animation: fadeInUp 0.5s ease 0.1s backwards;
+}
+
+.ob-welcome-icon {
+  font-size: 56px;
+  margin-bottom: 16px;
+}
+
+.onboarding-modal h2 {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+}
+
+.ob-subtitle {
+  font-size: 14px;
+  color: var(--text-secondary);
+  margin-bottom: 32px;
+}
+
+.ob-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-bottom: 32px;
+  text-align: left;
+}
+
+.ob-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 16px 20px;
+  background: var(--bg-color);
+  border-radius: 12px;
+  transition: all 0.3s ease;
+}
+
+.ob-step:hover {
+  background: #eef0f6;
+}
+
+.ob-step-num {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.ob-step-info h5 {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 2px;
+}
+
+.ob-step-info p {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.ob-step-icon {
+  font-size: 28px;
+  flex-shrink: 0;
+}
+
+.ob-start-btn {
+  padding: 14px 48px;
+  font-size: 16px;
+  border-radius: 30px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  border: none;
+  cursor: pointer;
+  font-weight: 600;
+  transition: all 0.3s ease;
+  font-family: inherit;
+}
+
+.ob-start-btn:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 24px rgba(102, 126, 234, 0.4);
+}
+
+.ob-skip {
+  display: block;
+  margin: 16px auto 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  background: none;
+  border: none;
+  text-decoration: underline;
+  font-family: inherit;
+}
+
+.ob-skip:hover {
+  color: var(--text-primary);
+}
+
+.ob-dots {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.ob-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border-color);
+  transition: all 0.3s ease;
+}
+
+.ob-dot.active {
+  width: 24px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+}
+
+@media (max-width: 1024px) {
+  .feature-grid,
+  .category-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .continue-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ai-content {
+    flex-direction: column;
+  }
+
+  .footer-content {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .quick-start-bar {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .quick-start-card {
+    max-width: 100%;
+    width: 100%;
+  }
+}
+
+@media (max-width: 768px) {
+  .hero-title {
+    font-size: 32px;
+  }
+
+  .hero-stats {
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .feature-grid,
+  .category-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .stats-badges {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+
+  .stat-badge-item {
+    padding: 16px 8px;
+  }
+
+  .stat-badge-item .badge-value {
+    font-size: 20px;
+  }
+
+  .onboarding-modal {
+    padding: 28px 20px;
+  }
+
+  .quick-start-card {
+    padding: 20px 16px;
+  }
+
+  .bar-chart {
+    height: 100px;
+    gap: 8px;
+  }
 }
 </style>

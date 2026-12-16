@@ -711,7 +711,7 @@ onBeforeUnmount(() => {
           <thead>
             <tr>
               <th style="width: 80px">序号</th>
-              <th style="width: 200px">封面</th>
+              <th style="width: 160px">封面</th>
               <th style="min-width: 260px">课程名称</th>
               <th style="width: 150px">BV号</th>
               <th style="width: 130px">时长</th>
@@ -1514,8 +1514,8 @@ onBeforeUnmount(() => {
 }
 
 .course-thumb {
-  width: 180px;
-  height: 100px;
+  width: 140px;
+  height: 78px;
   border-radius: 6px;
   object-fit: cover;
   display: inline-block;

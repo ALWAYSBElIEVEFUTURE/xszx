@@ -1,32 +1,44 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { MockData } from '@/mock/data'
+import { portalApi } from '@/api/portal'
 import { EMAIL_PATTERN, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@/mock/auth'
+import { useSiteStore } from '@/store/site'
 import { useUserStore } from '@/store/user'
 
 const router = useRouter()
 const userStore = useUserStore()
+const siteStore = useSiteStore()
 
 const DEFAULT_AVATAR_TEXT = 'M'
 const MAX_AVATAR_SIZE = 5 * 1024 * 1024
-const MAX_AVATAR_DIMENSION = 1024
+const AVATAR_OUTPUT_SIZE = 200
 
-// 个人中心 mock 统计（字段口径对齐 P-M01：practiceCount / interviewCount / wrongQuestionCount / accuracyRate）
-const profileStats = {
-  practiceCount: 156,
-  interviewCount: 12,
-  wrongQuestionCount: Number(MockData.wrongStats?.total ?? 47),
-  accuracyRate: 82
+// 统计来自后端个人中心接口（P-M01）
+const profileStats = computed(() => ({
+  practiceCount: Number(userStore.profile?.stats?.practiceCount || 0),
+  interviewCount: Number(userStore.profile?.stats?.interviewCount || 0),
+  wrongQuestionCount: Number(userStore.profile?.stats?.wrongQuestionCount || 0),
+  accuracyRate: Number(userStore.profile?.study?.accuracyRate || 0)
+}))
+
+function genderToCode(value: string): number {
+  if (value === 'male') return 1
+  if (value === 'female') return 2
+  return 0
 }
 
-const initialUserInfo = userStore.profile ?? MockData.userInfo
+function genderFromCode(value: unknown): string {
+  if (value === 1 || value === '1' || value === 'male') return 'male'
+  if (value === 2 || value === '2' || value === 'female') return 'female'
+  return 'unknown'
+}
 
 const profileForm = reactive({
-  username: String(initialUserInfo.username || '黑马学员'),
-  email: String(initialUserInfo.email || ''),
-  gender: String((initialUserInfo as Record<string, any>).gender ?? 'male')
+  username: '',
+  email: '',
+  gender: 'unknown'
 })
 
 const passwordForm = reactive({
@@ -35,17 +47,39 @@ const passwordForm = reactive({
   confirmPassword: ''
 })
 
-const avatarUrl = ref<string>(typeof initialUserInfo.avatar === 'string' ? initialUserInfo.avatar : '')
+const avatarUrl = ref('')
 const avatarLoadFailed = ref(false)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 
-const displayName = computed(() => String(userStore.profile?.username || profileForm.username || '黑马学员'))
-const phone = computed(() => String(userStore.profile?.phone || MockData.userInfo.phone || '138****8888'))
+/** 未自定义头像时回退系统设置里的默认头像 */
+const displayAvatarUrl = computed(() => avatarUrl.value || siteStore.defaultAvatar || '')
+
+const displayName = computed(() => String(userStore.profile?.username || profileForm.username || '学员'))
+const phone = computed(() => String(userStore.profile?.phone || ''))
 
 const avatarText = computed(() => {
   const name = displayName.value.trim()
-  if (!name || name === MockData.userInfo.username) return DEFAULT_AVATAR_TEXT
-  return name.charAt(0).toUpperCase()
+  return name ? name.charAt(0).toUpperCase() : DEFAULT_AVATAR_TEXT
+})
+
+function syncFormFromProfile() {
+  const profile = userStore.profile as Record<string, any> | null
+  if (!profile) return
+  profileForm.username = String(profile.username || '')
+  profileForm.email = String(profile.email || '')
+  profileForm.gender = genderFromCode(profile.gender)
+  avatarUrl.value = typeof profile.avatar === 'string' ? profile.avatar : ''
+}
+
+onMounted(async () => {
+  siteStore.load()
+  syncFormFromProfile()
+  try {
+    await userStore.loadProfile(true)
+    syncFormFromProfile()
+  } catch {
+    // 资料加载失败时保留已有登录态资料
+  }
 })
 
 function triggerAvatarUpload() {
@@ -73,13 +107,39 @@ function handleAvatarChange(event: Event) {
     if (!result) return
     const image = new Image()
     image.onload = () => {
-      if (image.width > MAX_AVATAR_DIMENSION || image.height > MAX_AVATAR_DIMENSION) {
-        ElMessage.warning('图片宽高不能超过 1024×1024')
+      // 前端居中裁剪为 200×200 圆形头像（圆形以外透明，输出 PNG），不限制原图宽高
+      const sourceSize = Math.min(image.naturalWidth, image.naturalHeight)
+      const sourceX = (image.naturalWidth - sourceSize) / 2
+      const sourceY = (image.naturalHeight - sourceSize) / 2
+      const canvas = document.createElement('canvas')
+      canvas.width = AVATAR_OUTPUT_SIZE
+      canvas.height = AVATAR_OUTPUT_SIZE
+      const ctx = canvas.getContext('2d')
+      if (!ctx) {
+        ElMessage.warning('图片处理失败，请重试')
         return
       }
-      avatarUrl.value = result
-      avatarLoadFailed.value = false
-      ElMessage.success('头像上传成功')
+      ctx.beginPath()
+      ctx.arc(AVATAR_OUTPUT_SIZE / 2, AVATAR_OUTPUT_SIZE / 2, AVATAR_OUTPUT_SIZE / 2, 0, Math.PI * 2)
+      ctx.closePath()
+      ctx.clip()
+      ctx.drawImage(image, sourceX, sourceY, sourceSize, sourceSize, 0, 0, AVATAR_OUTPUT_SIZE, AVATAR_OUTPUT_SIZE)
+      canvas.toBlob(async (blob) => {
+        if (!blob) {
+          ElMessage.warning('图片处理失败，请重试')
+          return
+        }
+        try {
+          const uploaded = await portalApi.uploadAvatar(blob, 'avatar.png')
+          const updated = await portalApi.updateProfile({ avatar: uploaded.url })
+          userStore.applyProfile(updated)
+          avatarUrl.value = uploaded.url
+          avatarLoadFailed.value = false
+          ElMessage.success('头像修改成功')
+        } catch {
+          // 错误提示由请求拦截器统一处理
+        }
+      }, 'image/png')
     }
     image.onerror = () => ElMessage.warning('图片读取失败，请更换图片')
     image.src = result
@@ -88,7 +148,7 @@ function handleAvatarChange(event: Event) {
   reader.readAsDataURL(file)
 }
 
-function saveProfile() {
+async function saveProfile() {
   const username = profileForm.username.trim()
   if (!username) {
     ElMessage.warning('请输入用户名')
@@ -105,28 +165,28 @@ function saveProfile() {
     return
   }
 
-  profileForm.username = username
-  profileForm.email = email
-
-  // 同步到登录态，导航栏用户名等信息即时更新
-  userStore.profile = {
-    ...(userStore.profile ?? MockData.userInfo),
-    username,
-    email,
-    gender: profileForm.gender,
-    avatar: avatarUrl.value
+  try {
+    const updated = await portalApi.updateProfile({
+      nickname: username,
+      email: email || null,
+      gender: genderToCode(profileForm.gender),
+      avatar: avatarUrl.value || null
+    })
+    userStore.applyProfile(updated)
+    syncFormFromProfile()
+    ElMessage.success('个人信息保存成功')
+  } catch {
+    // 错误提示由请求拦截器统一处理
   }
-
-  ElMessage.success('个人信息保存成功')
 }
 
-function submitPasswordChange() {
+async function submitPasswordChange() {
   if (!passwordForm.oldPassword) {
     ElMessage.warning('请输入原密码')
     return
   }
   if (!passwordForm.newPassword) {
-    ElMessage.warning('请输入新密码')
+    ElMessage.warning('请设置新密码')
     return
   }
   if (passwordForm.newPassword.length < PASSWORD_MIN_LENGTH || passwordForm.newPassword.length > PASSWORD_MAX_LENGTH) {
@@ -146,10 +206,14 @@ function submitPasswordChange() {
     return
   }
 
-  // P-M03：修改成功后旧令牌失效，强制重新登录
-  ElMessage.success('密码修改成功，请重新登录')
-  userStore.clearSession()
-  router.push('/login')
+  try {
+    await portalApi.updatePassword(passwordForm.oldPassword, passwordForm.newPassword)
+    ElMessage.success('密码修改成功，请重新登录')
+    userStore.clearSession()
+    router.push('/login')
+  } catch {
+    // 错误提示由请求拦截器统一处理
+  }
 }
 </script>
 
@@ -176,8 +240,8 @@ function submitPasswordChange() {
       <div class="user-card">
         <div class="user-avatar-large">
           <img
-            v-if="avatarUrl && !avatarLoadFailed"
-            :src="avatarUrl"
+            v-if="displayAvatarUrl && !avatarLoadFailed"
+            :src="displayAvatarUrl"
             alt="用户头像"
             @error="avatarLoadFailed = true"
           />
@@ -212,8 +276,8 @@ function submitPasswordChange() {
             <div class="avatar-upload">
               <div class="avatar-preview">
                 <img
-                  v-if="avatarUrl && !avatarLoadFailed"
-                  :src="avatarUrl"
+                  v-if="displayAvatarUrl && !avatarLoadFailed"
+                  :src="displayAvatarUrl"
                   alt="头像预览"
                   @error="avatarLoadFailed = true"
                 />
@@ -221,7 +285,7 @@ function submitPasswordChange() {
               </div>
               <div class="avatar-info">
                 <h4>修改头像</h4>
-                <p>支持 JPG、PNG 格式，建议尺寸 200x200</p>
+                <p>支持 JPG、PNG 格式，最大 5MB，上传后自动裁剪为 200×200 圆形头像</p>
                 <input
                   ref="fileInputRef"
                   class="avatar-file-input"

@@ -16,7 +16,7 @@ export const adminMenus: MenuItem[] = [
       { path: '/subjects', title: '学科管理', permission: 'subject:view' },
       { path: '/courses', title: 'B站课程库', permission: 'course:view' },
       { path: '/questions', title: '题库管理', permission: 'question:view' },
-      { path: '/interview-bank', title: '面试题库', permission: 'interviewbank:view' },
+      { path: '/interview-bank', title: '面试题库管理', permission: 'interviewbank:view' },
       { path: '/routes', title: '学习路线', permission: 'route:view' }
     ]
   },

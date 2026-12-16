@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/store/user'
 import { MOCK_ENABLED } from '@/config/mock'
@@ -17,7 +17,20 @@ const navItems = [
   { name: 'AI面试', to: '/interview/config' }
 ]
 
-const userName = computed(() => String(userStore.profile?.username || '黑马学员'))
+const userName = computed(() => String(userStore.profile?.username || '学员'))
+const userAvatarText = computed(() => {
+  const name = userName.value.trim()
+  return name ? name.charAt(0).toUpperCase() : 'M'
+})
+const userAvatarUrl = computed(() => {
+  const avatar = userStore.profile?.avatar
+  if (typeof avatar === 'string' && avatar) return avatar
+  return siteStore.defaultAvatar || ''
+})
+const avatarLoadFailed = ref(false)
+watch(userAvatarUrl, () => {
+  avatarLoadFailed.value = false
+})
 const isMockAdmin = computed(() => MOCK_ENABLED && userStore.profile?.role === 'admin')
 
 function isActive(to: string): boolean {
@@ -30,8 +43,8 @@ function go(path: string) {
   router.push(path)
 }
 
-function handleLogout() {
-  userStore.clearSession()
+async function handleLogout() {
+  await userStore.logout()
   router.push({ name: 'login' })
 }
 
@@ -44,6 +57,13 @@ watch([() => route.fullPath, () => siteStore.siteName], syncDocumentTitle)
 
 onMounted(async () => {
   await siteStore.load()
+  if (userStore.isLoggedIn) {
+    try {
+      await userStore.loadProfile(true)
+    } catch {
+      userStore.clearSession()
+    }
+  }
   syncDocumentTitle()
 })
 </script>
@@ -73,7 +93,15 @@ onMounted(async () => {
         <div class="nav-actions">
           <template v-if="userStore.isLoggedIn">
             <div class="nav-user">
-              <div class="user-avatar">M</div>
+              <div class="user-avatar">
+                <img
+                  v-if="userAvatarUrl && !avatarLoadFailed"
+                  :src="userAvatarUrl"
+                  alt="用户头像"
+                  @error="avatarLoadFailed = true"
+                />
+                <span v-else>{{ userAvatarText }}</span>
+              </div>
               <span class="user-name">{{ userName }}</span>
               <div class="user-dropdown">
                 <a href="javascript:void(0)" @click.prevent="go('/profile')">个人中心</a>
@@ -109,6 +137,20 @@ onMounted(async () => {
 
 .nav-actions .btn + .btn {
   margin-left: 8px;
+}
+
+.user-avatar {
+  overflow: hidden;
+  border-radius: 50%;
+  flex: none;
+}
+
+.user-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  border-radius: 50%;
 }
 
 .logo-image {

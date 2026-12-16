@@ -2,13 +2,14 @@
 import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
-  MockData,
+  PortalData,
+  completeRouteCourse as submitRouteCourseComplete,
   formatDuration,
   getCoursesByIds,
   getRouteProgress,
   getRoutesBySubjectId,
   getSubjectById
-} from '@/mock/data'
+} from '@/store/portalData'
 
 interface SubjectItem {
   id: string
@@ -44,7 +45,7 @@ interface RouteItem {
   completedCourseIds: string[]
 }
 
-const allSubjects = MockData.subjects as unknown as SubjectItem[]
+const allSubjects = PortalData.subjects as unknown as SubjectItem[]
 
 const subjectCards = computed(() => {
   return allSubjects
@@ -167,15 +168,20 @@ function isCourseCompleted(courseId: string): boolean {
 }
 
 // 标记课程已学完：只能标记、不可取消，重复标记幂等（对齐 P-R03 / D4-24）
-function markCourseCompleted(courseId: string) {
+async function markCourseCompleted(courseId: string) {
   const route = activeRoute.value
   if (!route) return
   if (!route.completedCourseIds) route.completedCourseIds = []
   if (route.completedCourseIds.indexOf(courseId) >= 0) return
 
-  route.completedCourseIds.push(courseId)
-  routeRevision.value++
-  ElMessage.success('已标记为学完，进度已更新')
+  try {
+    await submitRouteCourseComplete(route.id, courseId)
+    route.completedCourseIds.push(courseId)
+    routeRevision.value++
+    ElMessage.success('已标记为学完，进度已更新')
+  } catch {
+    // 错误提示由请求拦截器统一处理
+  }
 }
 
 function onThumbError(courseId: string) {
@@ -298,6 +304,7 @@ function onThumbError(courseId: string) {
                       :alt="course.title"
                       class="course-thumb-img"
                       loading="lazy"
+                      referrerpolicy="no-referrer"
                       @error="onThumbError(course.id)"
                     />
                     <div v-else class="thumb-placeholder">🎬</div>

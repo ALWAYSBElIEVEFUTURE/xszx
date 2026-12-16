@@ -4,17 +4,30 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/store/user'
 import {
-  MockData,
+  PortalData,
   findCatalogById,
   getCatalogsBySubjectId,
-  getSubjectById
-} from '@/mock/data'
-import {
   getQuestionsByCatalogId,
-  type QuestionDifficulty,
-  type QuestionItem,
-  type QuestionType
-} from '@/mock/questions'
+  getSubjectById,
+  isPublishedQuestionStatus
+} from '@/store/portalData'
+
+type QuestionType = 'single' | 'multiple' | 'judge' | 'short'
+type QuestionDifficulty = 'easy' | 'medium' | 'hard'
+interface QuestionItem {
+  id: number
+  subject: string
+  type: QuestionType
+  difficulty: QuestionDifficulty
+  catalogId: string
+  catalogName: string
+  tags: string[]
+  options: Array<{ id: string; content: string; correct: boolean }>
+  analysis: string
+  status: string
+  doneCount: number
+  accuracy: number
+}
 
 interface CatalogItem {
   id: string
@@ -71,7 +84,7 @@ const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 
-const allSubjects = MockData.subjects as unknown as SubjectItem[]
+const allSubjects = PortalData.subjects as unknown as SubjectItem[]
 const sortedSubjects = allSubjects.slice().sort((a, b) => (a.sort || 0) - (b.sort || 0))
 
 function findSubject(id: string): SubjectItem | null {
@@ -116,7 +129,11 @@ const catalogInfo = computed(() => {
 })
 
 const catalogQuestions = computed<QuestionItem[]>(() => {
-  return currentCatalogId.value ? getQuestionsByCatalogId(currentCatalogId.value) : []
+  if (!currentCatalogId.value) return []
+  // 学员端题库仅展示审核通过并已上架的题目
+  return getQuestionsByCatalogId(currentCatalogId.value).filter(question =>
+    isPublishedQuestionStatus(question.status)
+  )
 })
 
 const filteredQuestions = computed<QuestionItem[]>(() => {

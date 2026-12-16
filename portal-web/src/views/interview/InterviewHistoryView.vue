@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { getDifficultyLabel } from '@/mock/data'
+import { portalApi } from '@/api/portal'
+import { getDifficultyLabel } from '@/store/portalData'
 
 type DifficultyKey = 'easy' | 'medium' | 'hard'
 
 /** 字段口径对齐 P-I07 面试记录：overallScore 满分 10.0，totalDuration 单位为秒 */
 interface InterviewHistoryRecord {
   recordId: string
+  reportId?: string | number | null
   subjectId: string
   subjectName: string
   difficulty: DifficultyKey
@@ -18,102 +20,47 @@ interface InterviewHistoryRecord {
   hasReport: boolean
 }
 
-// 页内 Mock：第 1 页与原型 4 条记录完全一致，第 2 页为同口径补充记录
-const allRecords = ref<InterviewHistoryRecord[]>([
-  {
-    recordId: 'i001',
-    subjectId: 'subj001',
-    subjectName: 'AI应用与智能体开发面试',
-    difficulty: 'medium',
-    questionCount: 10,
-    overallScore: 8.5,
-    totalDuration: 35 * 60,
-    completedAt: '2026-07-03 14:30',
-    hasReport: true
-  },
-  {
-    recordId: 'i002',
-    subjectId: 'subj011',
-    subjectName: 'AI视觉设计面试',
-    difficulty: 'easy',
-    questionCount: 8,
-    overallScore: 9.2,
-    totalDuration: 25 * 60,
-    completedAt: '2026-06-28 10:15',
-    hasReport: true
-  },
-  {
-    recordId: 'i003',
-    subjectId: 'subj001',
-    subjectName: 'AI应用与智能体开发面试',
-    difficulty: 'hard',
-    questionCount: 12,
-    overallScore: 7.2,
-    totalDuration: 40 * 60,
-    completedAt: '2026-06-20 16:00',
-    hasReport: true
-  },
-  {
-    recordId: 'i004',
-    subjectId: 'subj001',
-    subjectName: '数据库方向面试',
-    difficulty: 'medium',
-    questionCount: 10,
-    overallScore: 8.8,
-    totalDuration: 30 * 60,
-    completedAt: '2026-06-15 09:30',
-    hasReport: true
-  },
-  {
-    recordId: 'i005',
-    subjectId: 'subj006',
-    subjectName: 'AI大模型开发面试',
-    difficulty: 'medium',
-    questionCount: 10,
-    overallScore: 9.1,
-    totalDuration: 45 * 60,
-    completedAt: '2026-06-10 14:00',
-    hasReport: true
-  },
-  {
-    recordId: 'i006',
-    subjectId: 'subj007',
-    subjectName: 'AI测试面试',
-    difficulty: 'easy',
-    questionCount: 8,
-    overallScore: 8.0,
-    totalDuration: 48 * 60,
-    completedAt: '2026-06-05 10:30',
-    hasReport: true
-  },
-  {
-    recordId: 'i007',
-    subjectId: 'subj009',
-    subjectName: 'AI嵌入式_机器人开发面试',
-    difficulty: 'hard',
-    questionCount: 12,
-    overallScore: 8.8,
-    totalDuration: 42 * 60,
-    completedAt: '2026-05-30 15:20',
-    hasReport: true
-  },
-  {
-    recordId: 'i008',
-    subjectId: 'subj008',
-    subjectName: 'AI运维面试',
-    difficulty: 'medium',
-    questionCount: 10,
-    overallScore: 8.4,
-    totalDuration: 47 * 60,
-    completedAt: '2026-05-24 09:00',
-    hasReport: true
-  }
-])
-
 const PAGE_SIZE = 4
 
 const router = useRouter()
 const currentPage = ref(1)
+const allRecords = ref<InterviewHistoryRecord[]>([])
+const loading = ref(false)
+
+function formatDateTime(utcTime: string | null | undefined): string {
+  if (!utcTime) return '-'
+  let normalized = utcTime.trim()
+  if (!/[zZ]$|[+-]\d{2}:?\d{2}$/.test(normalized)) {
+    normalized = `${normalized.replace(' ', 'T')}Z`
+  }
+  const date = new Date(normalized)
+  if (Number.isNaN(date.getTime())) return utcTime
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+onMounted(async () => {
+  loading.value = true
+  try {
+    const result = await portalApi.interviewRecords({ page: 1, pageSize: 100 })
+    allRecords.value = (result.list || []).map((item: any) => ({
+      recordId: String(item.recordId ?? item.id),
+      reportId: item.reportId ?? null,
+      subjectId: String(item.subjectId),
+      subjectName: item.subjectName || '',
+      difficulty: (item.difficulty || 'medium') as DifficultyKey,
+      questionCount: Number(item.questionCount || 0),
+      overallScore: Number(item.averageScore ?? item.overallScore ?? 0),
+      totalDuration: Number(item.totalDuration || 0),
+      completedAt: formatDateTime(item.completedAt),
+      hasReport: Boolean(item.hasReport)
+    }))
+  } catch {
+    allRecords.value = []
+  } finally {
+    loading.value = false
+  }
+})
 
 const totalPages = computed(() => Math.max(1, Math.ceil(allRecords.value.length / PAGE_SIZE)))
 const pageNumbers = computed(() => Array.from({ length: totalPages.value }, (_, index) => index + 1))
@@ -123,7 +70,6 @@ const pagedRecords = computed(() => {
   return allRecords.value.slice(start, start + PAGE_SIZE)
 })
 
-// 统计口径对齐 P-I08：interviewTotal / avgScore / maxScore / totalDuration
 const stats = computed(() => {
   const list = allRecords.value
   if (list.length === 0) {
@@ -141,7 +87,6 @@ const stats = computed(() => {
   }
 })
 
-/** 页面按百分制展示综合评分（原型 85 / 92 分口径） */
 function displayScore(score: number): number {
   return Math.round(score * 10)
 }
@@ -168,9 +113,10 @@ function goPage(page: number) {
 }
 
 function goReport(record: InterviewHistoryRecord) {
+  const targetId = record.reportId ? String(record.reportId) : record.recordId
   router.push({
     name: 'interview-report',
-    params: { recordId: record.recordId },
+    params: { recordId: targetId },
     query: {
       subjectId: record.subjectId,
       subjectName: record.subjectName,

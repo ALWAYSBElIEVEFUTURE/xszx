@@ -51,8 +51,8 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'interview-bank',
         name: 'interview-bank',
-        component: () => import('@/views/PlaceholderView.vue'),
-        meta: { title: '面试题库' }
+        component: () => import('@/views/content/InterviewBankView.vue'),
+        meta: { title: '面试题库管理' }
       },
       {
         path: 'routes',

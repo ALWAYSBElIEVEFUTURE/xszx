@@ -2,15 +2,18 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { portalApi } from '@/api/portal'
 import {
-  MockData,
+  PortalData,
   getSubjectById,
   getCatalogsBySubjectId,
   findCatalogById,
   getDifficultyLabel,
   getDifficultyClass,
-  getTypeLabel
-} from '@/mock/data'
+  getTypeLabel,
+  isPublishedQuestionStatus,
+  refreshPortalUserData
+} from '@/store/portalData'
 
 type QuestionType = 'single' | 'multiple' | 'judge' | 'short'
 type PracticeMode = 'sequential' | 'random'
@@ -75,6 +78,7 @@ interface RawQuestion {
   options?: Array<{ id?: string; content?: string; correct?: boolean }>
   analysis?: string
   answer?: string
+  status?: string | number
 }
 
 interface RawWrongQuestion {
@@ -480,7 +484,7 @@ function generateKeyPoints(q: PracticeQuestion): string[] {
 // 题目加载与查询参数
 // ==============================
 function buildWrongRedoQuestions(rawList: RawQuestion[]): PracticeQuestion[] {
-  const wrongList = (MockData.wrongQuestions || []) as unknown as RawWrongQuestion[]
+  const wrongList = (PortalData.wrongQuestions || []) as unknown as RawWrongQuestion[]
   const idFilter = Array.from(new Set([
     ...parseIdList(route.query.ids),
     ...parseIdList(route.query.wrongIds),
@@ -520,7 +524,9 @@ function buildWrongRedoQuestions(rawList: RawQuestion[]): PracticeQuestion[] {
 }
 
 function loadQuestions(): void {
-  const rawList = ((MockData.questions || []) as unknown) as RawQuestion[]
+  // 仅使用审核通过并已上架的题目进行练习
+  const rawList = (((PortalData.questions || []) as unknown) as RawQuestion[])
+    .filter(item => isPublishedQuestionStatus(item.status))
   let list = rawList.map(toPracticeQuestion)
   let title = DEFAULT_TITLE
 
@@ -576,7 +582,7 @@ function loadQuestions(): void {
       ? { id: String(subjectById.id), name: String(subjectById.name) }
       : null
     if (!subjectRecord) {
-      const subjects = (MockData.subjects || []) as unknown as Array<{ id: string; name: string }>
+      const subjects = (PortalData.subjects || []) as unknown as Array<{ id: string; name: string }>
       const matchedSubject = subjects.find(item => item.name === subjectParam)
       if (matchedSubject) subjectRecord = { id: String(matchedSubject.id), name: String(matchedSubject.name) }
     }
@@ -999,14 +1005,31 @@ function submitPractice(): void {
     type: 'warning'
   })
     .then(() => {
-      finalizePractice()
+      void finalizePractice()
     })
     .catch(() => {
       // 取消结束练习
     })
 }
 
-function finalizePractice(): void {
+function buildSubmitAnswer(q: PracticeQuestion, ans: AnswerValue): string | string[] | null {
+  if (ans === null || ans === undefined) return null
+  if (q.type === 'short') return typeof ans === 'string' ? ans : null
+  if (q.type === 'judge') {
+    if (typeof ans !== 'number') return null
+    return q.options[ans]?.content || (ans === 0 ? '正确' : '错误')
+  }
+  if (q.type === 'multiple') {
+    if (!Array.isArray(ans)) return []
+    return ans
+      .map(idx => String(q.options[idx]?.id ?? '').toUpperCase())
+      .filter(Boolean)
+  }
+  if (typeof ans !== 'number') return null
+  return String(q.options[ans]?.id ?? '').toUpperCase()
+}
+
+async function finalizePractice(): Promise<void> {
   stopTimer()
   clearGradingTimers()
   clearSession()
@@ -1057,8 +1080,50 @@ function finalizePractice(): void {
     })
   })
 
+  // 提交到后端判分并写入练习记录与错题本
+  try {
+    const payloadAnswers = practiceQuestions.value
+      .map((q, index) => {
+        const ans = answers.value[index] ?? null
+        const value = buildSubmitAnswer(q, ans)
+        if (value === null || (Array.isArray(value) && value.length === 0)) return null
+        return {
+          questionId: Number(q.id),
+          answer: value,
+          durationSeconds: Math.max(0, Math.floor(elapsedSeconds.value / Math.max(1, practiceQuestions.value.length)))
+        }
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null)
+    if (payloadAnswers.length > 0) {
+      const response = await portalApi.submitPractice(
+        `practice_${Date.now()}`,
+        payloadAnswers,
+        practiceMode.value === 'random' ? 2 : 1
+      )
+      const byId = new Map<string, Record<string, any>>()
+      for (const item of response.results || []) {
+        byId.set(String(item.questionId), item)
+      }
+      results.forEach((result, index) => {
+        const server = byId.get(String(result.questionId))
+        if (!server) return
+        result.isCorrect = Boolean(server.isCorrect)
+        result.score = Number(server.score ?? result.score)
+        if (server.answer) result.answer = String(server.answer)
+        if (server.analysis) result.analysis = String(server.analysis)
+        if (server.aiFeedback) {
+          result.aiFeedback = server.aiFeedback as AiGradingResult
+          aiResults.value[index] = server.aiFeedback as AiGradingResult
+        }
+        answerStatus.value[index] = result.isCorrect ? 'correct' : 'wrong'
+      })
+      await refreshPortalUserData().catch(() => undefined)
+    }
+  } catch {
+    // 提交失败仍展示本地判分结果，错误提示由请求拦截器处理
+  }
+
   practiceResults.value = results
-  updateWrongBook(results)
   showShortcuts.value = false
   showAnalysisCard.value = false
   ElMessage.success('练习已结束！')
@@ -1108,7 +1173,7 @@ function upsertWrongRecord(
 }
 
 function updateWrongBook(results: PracticeResultItem[]): void {
-  const wrongList = (MockData.wrongQuestions || []) as unknown as WrongQuestionRecord[]
+  const wrongList = (PortalData.wrongQuestions || []) as unknown as WrongQuestionRecord[]
   const today = formatToday()
   results.forEach((result, index) => {
     const q = practiceQuestions.value[index]

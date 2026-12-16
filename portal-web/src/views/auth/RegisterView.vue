@@ -2,16 +2,17 @@
 import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { useUserStore } from '@/store/user'
+import { portalApi } from '@/api/portal'
 import {
   MOBILE_PATTERN,
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
-  createMockCodeVerifier,
-  mockSendSms,
   useSmsCountdown
 } from '@/mock/auth'
 
 const router = useRouter()
+const userStore = useUserStore()
 
 const form = reactive({
   mobile: '',
@@ -24,7 +25,6 @@ const form = reactive({
 const codeSent = ref(false)
 const submitting = ref(false)
 const { countdown, isCounting, start: startCountdown } = useSmsCountdown()
-const codeVerifier = createMockCodeVerifier()
 
 // 注册为单页表单，左侧步骤条仅作文案引导（仅第 1 步激活）
 const registerSteps = [
@@ -61,26 +61,26 @@ function strengthBarClass(index: number): string {
   return 'strong'
 }
 
-function handleSendCode() {
+async function handleSendCode() {
   const mobile = form.mobile.trim()
   if (!MOBILE_PATTERN.test(mobile)) {
     ElMessage.warning('请输入正确的手机号')
     return
   }
 
-  const result = mockSendSms(mobile, 'register')
-  if (!result.ok) {
-    ElMessage.warning(result.message)
-    return
+  try {
+    const result = await portalApi.sendSmsCode(mobile, 'register')
+    codeSent.value = true
+    startCountdown()
+    ElMessage.success(result.devCode
+      ? `验证码已发送（开发环境验证码：${result.devCode}）`
+      : '验证码已发送')
+  } catch {
+    // 错误提示由请求拦截器统一处理
   }
-
-  codeVerifier.reset()
-  codeSent.value = true
-  startCountdown()
-  ElMessage.success(result.message)
 }
 
-function handleSubmit() {
+async function handleSubmit() {
   if (submitting.value) return
 
   const mobile = form.mobile.trim()
@@ -102,12 +102,6 @@ function handleSubmit() {
     ElMessage.warning('请先获取验证码')
     return
   }
-  const verified = codeVerifier.verify(code)
-  if (!verified.ok) {
-    ElMessage.warning(verified.message)
-    return
-  }
-
   const password = form.password
   if (!password) {
     ElMessage.warning('请设置密码')
@@ -133,10 +127,15 @@ function handleSubmit() {
   }
 
   submitting.value = true
-  ElMessage.success({ message: '注册成功，正在跳转登录...', duration: 1500 })
-  redirectTimer = setTimeout(() => {
-    router.push('/login')
-  }, 1500)
+  try {
+    await userStore.register(mobile, code, password)
+    ElMessage.success({ message: '注册成功，正在进入首页...', duration: 1500 })
+    redirectTimer = setTimeout(() => {
+      router.push('/')
+    }, 600)
+  } catch {
+    submitting.value = false
+  }
 }
 
 function handleAgreementClick() {

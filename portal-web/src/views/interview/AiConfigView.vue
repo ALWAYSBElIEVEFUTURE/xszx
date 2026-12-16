@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { MockData, formatDate, getDifficultyLabel } from '@/mock/data'
+import { portalApi } from '@/api/portal'
+import { getDifficultyLabel } from '@/store/portalData'
 
 type DifficultyKey = 'easy' | 'medium' | 'hard'
 
@@ -21,16 +22,13 @@ interface DifficultyOption {
 const QUOTA_TOTAL = 5
 const ANSWER_TIMEOUT_SECONDS = 300
 const DEFAULT_QUESTION_COUNT = 10
-const QUESTION_COUNT_OPTIONS = [3, 5, 8, 10, 15]
 const INTERVIEW_CONFIG_STORAGE_KEY = 'interviewConfig'
-const QUOTA_STORAGE_PREFIX = 'ys_interview_quota_used_'
+const INTERVIEW_SESSION_STORAGE_KEY = 'interviewSession'
 
 const router = useRouter()
 
-// 面试配置学科取学科管理的 8 个学科
-const subjectOptions: SubjectOption[] = ((MockData.subjects || []) as unknown as SubjectOption[])
-  .slice(0, 8)
-  .map(subject => ({ id: subject.id, name: subject.name, icon: subject.icon }))
+const subjectOptions = ref<SubjectOption[]>([])
+const questionCountOptions = ref<number[]>([3, 5, 8, 10, 15])
 
 const difficultyOptions: DifficultyOption[] = [
   { value: 'easy', title: '基础面试', description: '适合初学者，考察基础知识掌握程度，题目较为基础' },
@@ -38,39 +36,15 @@ const difficultyOptions: DifficultyOption[] = [
   { value: 'hard', title: '高级面试', description: '适合资深开发者，考察架构设计和深度技术理解' }
 ]
 
-const selectedSubjectId = ref(subjectOptions[0]?.id || '')
+const selectedSubjectId = ref('')
 const selectedDifficulty = ref<DifficultyKey>('medium')
 const selectedQuestionCount = ref<number>(DEFAULT_QUESTION_COUNT)
 const starting = ref(false)
+const remainingCount = ref(0)
 
-// Mock 配额：每日 5 次，按自然日存储在本地
-const todayKey = formatDate(new Date(), 'YYYYMMDD')
-const quotaStorageKey = `${QUOTA_STORAGE_PREFIX}${todayKey}`
-
-function loadUsedCount(): number {
-  try {
-    const raw = localStorage.getItem(quotaStorageKey)
-    const value = Number(raw)
-    if (!Number.isFinite(value)) return 0
-    return Math.min(QUOTA_TOTAL, Math.max(0, Math.floor(value)))
-  } catch {
-    return 0
-  }
-}
-
-const usedCount = ref(loadUsedCount())
-const remainingCount = computed(() => Math.max(0, QUOTA_TOTAL - usedCount.value))
 const selectedSubject = computed(
-  () => subjectOptions.find(subject => subject.id === selectedSubjectId.value) || null
+  () => subjectOptions.value.find(subject => subject.id === selectedSubjectId.value) || null
 )
-
-function persistUsedCount() {
-  try {
-    localStorage.setItem(quotaStorageKey, String(usedCount.value))
-  } catch {
-    // 本地存储不可用时仅保留内存状态
-  }
-}
 
 function selectSubject(subjectId: string) {
   selectedSubjectId.value = subjectId
@@ -80,7 +54,36 @@ function selectDifficulty(difficulty: DifficultyKey) {
   selectedDifficulty.value = difficulty
 }
 
-function startInterview() {
+function difficultyToNum(difficulty: DifficultyKey): number {
+  if (difficulty === 'easy') return 1
+  if (difficulty === 'hard') return 3
+  return 2
+}
+
+onMounted(async () => {
+  try {
+    const config = await portalApi.interviewConfig()
+    subjectOptions.value = (config.subjects || []).map((item: any) => ({
+      id: String(item.subjectId),
+      name: item.subjectName,
+      icon: item.icon || '📚'
+    }))
+    if (subjectOptions.value.length > 0) {
+      selectedSubjectId.value = subjectOptions.value[0].id
+    }
+    if (Array.isArray(config.questionCountOptions) && config.questionCountOptions.length > 0) {
+      questionCountOptions.value = config.questionCountOptions
+    }
+    if (config.defaultCount) {
+      selectedQuestionCount.value = Number(config.defaultCount)
+    }
+    remainingCount.value = Number(config.remainingCount || 0)
+  } catch {
+    // 错误提示由请求拦截器统一处理
+  }
+})
+
+async function startInterview() {
   if (starting.value) return
   if (remainingCount.value <= 0) {
     ElMessage.warning('今日AI面试次数已用完，请明天再试')
@@ -91,44 +94,57 @@ function startInterview() {
     ElMessage.warning('请选择技术方向')
     return
   }
-  if (!QUESTION_COUNT_OPTIONS.includes(selectedQuestionCount.value)) {
+  if (!questionCountOptions.value.includes(selectedQuestionCount.value)) {
     ElMessage.warning('请选择面试题目数量')
     return
   }
 
-  // 发起面试扣减 1 次配额
-  usedCount.value = Math.min(QUOTA_TOTAL, usedCount.value + 1)
-  persistUsedCount()
-
-  // 键名与原型一致，供面试页读取所选配置
-  const config = {
-    direction: subject.name,
-    directionId: subject.id,
-    subjectId: subject.id,
-    subjectName: subject.name,
-    difficulty: selectedDifficulty.value,
-    difficultyLabel: getDifficultyLabel(selectedDifficulty.value),
-    questionCount: selectedQuestionCount.value,
-    timeout: ANSWER_TIMEOUT_SECONDS
-  }
-  sessionStorage.setItem(INTERVIEW_CONFIG_STORAGE_KEY, JSON.stringify(config))
-
   starting.value = true
-  ElMessage.info('正在初始化AI面试官...')
-
-  setTimeout(() => {
-    router.push({
-      path: '/interview/session',
-      query: {
-        direction: subject.name,
-        subjectId: subject.id,
-        subjectName: subject.name,
-        difficulty: selectedDifficulty.value,
-        questionCount: String(selectedQuestionCount.value),
-        timeout: String(ANSWER_TIMEOUT_SECONDS)
-      }
-    })
-  }, 1000)
+  try {
+    const session = await portalApi.startInterview(
+      Number(subject.id),
+      difficultyToNum(selectedDifficulty.value),
+      selectedQuestionCount.value
+    )
+    remainingCount.value = Math.max(0, remainingCount.value - 1)
+    const config = {
+      direction: subject.name,
+      directionId: subject.id,
+      subjectId: subject.id,
+      subjectName: subject.name,
+      difficulty: selectedDifficulty.value,
+      difficultyLabel: getDifficultyLabel(selectedDifficulty.value),
+      questionCount: selectedQuestionCount.value,
+      timeout: ANSWER_TIMEOUT_SECONDS,
+      sessionId: session.sessionId
+    }
+    sessionStorage.setItem(INTERVIEW_CONFIG_STORAGE_KEY, JSON.stringify(config))
+    sessionStorage.setItem(INTERVIEW_SESSION_STORAGE_KEY, JSON.stringify({
+      sessionId: session.sessionId,
+      subjectId: String(subject.id),
+      subjectName: subject.name,
+      difficulty: selectedDifficulty.value,
+      difficultyNum: difficultyToNum(selectedDifficulty.value),
+      questionCount: session.questionCount,
+      questions: session.questions
+    }))
+    ElMessage.info('正在初始化AI面试官...')
+    setTimeout(() => {
+      router.push({
+        path: '/interview/session',
+        query: {
+          direction: subject.name,
+          subjectId: subject.id,
+          subjectName: subject.name,
+          difficulty: selectedDifficulty.value,
+          questionCount: String(selectedQuestionCount.value),
+          timeout: String(ANSWER_TIMEOUT_SECONDS)
+        }
+      })
+    }, 600)
+  } catch {
+    starting.value = false
+  }
 }
 </script>
 
@@ -209,7 +225,7 @@ function startInterview() {
             <span class="setting-label">面试题目数量</span>
             <div class="setting-control">
               <select v-model.number="selectedQuestionCount" aria-label="面试题目数量">
-                <option v-for="count in QUESTION_COUNT_OPTIONS" :key="count" :value="count">
+                <option v-for="count in questionCountOptions" :key="count" :value="count">
                   {{ count }}题
                 </option>
               </select>
